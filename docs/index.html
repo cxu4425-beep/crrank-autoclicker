@@ -139,7 +139,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
 <main class="wrap">
   <div class="hero">
     <div>
-      <span class="pill">目前版本 <b id="cur-ver">v2.6</b> · 免費、開源</span>
+      <span class="pill">目前版本 <b id="cur-ver">v2.6.1</b> · 免費、開源</span>
       <h1>知識領土的<span class="hl">自動收成</span>小幫手</h1>
       <p class="lead">定時幫你點「收成」、補貨時自動買商店的東西。電腦、Android、iPhone 都能用，設定一次就能一直掛著。</p>
       <div class="dl">
@@ -293,7 +293,19 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
     <div class="log">
 
       <div class="ver latest">
-        <h3>v2.6 <span class="date">2026-12-22</span> <span class="badge">最新</span></h3>
+        <h3>v2.6.1 <span class="date">2026-12-22</span> <span class="badge">最新</span></h3>
+        <p class="sum">修正金幣讀錯，沒進遊戲時會說清楚。</p>
+        <ul>
+          <li>💰 修正電腦版用畫面讀金幣會讀錯（例如 337k 讀成 33）：改用遊戲的數字字型比對，讀不準就當作沒讀到，不會亂猜</li>
+          <li>🏠 視窗停在 CR Rank 網站、還沒進遊戲時，會直接說「還沒進到遊戲」，不會亂點</li>
+          <li>🔎 螢幕縮放 100%、字比較小時，比較找得到「收成」按鈕</li>
+          <li>📱 Android 版這次只更新版本號，功能和 v2.6 一樣</li>
+        </ul>
+        <div class="rels"><a href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/tag/v2.6.1">查看 v2.6.1 →</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/download/v2.6.1/source-code.txt">📄 原始碼 txt</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/archive/refs/tags/v2.6.1.zip">📦 原始碼 zip</a></div>
+      </div>
+
+      <div class="ver">
+        <h3>v2.6 <span class="date">2026-12-22</span></h3>
         <p class="sum">自動找收成按鈕、收成紀錄、出問題通知等 8 個新功能，並跟上遊戲改版。</p>
         <ul>
           <li>🎯 自動找「收成」按鈕：不用設座標，視窗移動或按鈕換位置都點得到；停在主選單會自動按「繼續遊戲」；被別的視窗擋住就先不點</li>

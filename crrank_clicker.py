@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """CR Rank 自動收成器 - 單一 exe：電腦定點連點 + 手機（書籤/腳本 + 遙控）"""
+import base64
 import ctypes
 import json
 import os
@@ -17,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from tkinter import filedialog, messagebox, ttk
 
 APP_NAME = "CR Rank 自動收成器"
-APP_VERSION = "2.6"
+APP_VERSION = "2.6.1"
 REPO = "cxu4425-beep/crrank-autoclicker"
 GAME_URL = "https://crrank.xpgs25.com/game"
 
@@ -1137,6 +1138,36 @@ def _ocr_lines(img):
     return lines
 
 
+def _ocr_lines_2x(img):
+    """放大兩倍再讀（螢幕縮放 100% 時字太小，直接讀會漏）。太寬就切成幾段疊起來，一次讀完再換算回原本的位置。"""
+    from PIL import Image
+    seg, lap = 1200, 240
+    xs = [0]
+    while xs[-1] + seg < img.width:
+        xs.append(xs[-1] + seg - lap)
+    gap = 12
+    out = Image.new("RGB", (min(seg, img.width) * 2, len(xs) * (img.height * 2 + gap)))
+    for i, x in enumerate(xs):
+        p = img.crop((x, 0, min(img.width, x + seg), img.height)).convert("RGB")
+        out.paste(p.resize((p.width * 2, p.height * 2), Image.LANCZOS), (0, i * (img.height * 2 + gap)))
+    lines = []
+    for ln in _ocr_lines(out):
+        i = min(len(xs) - 1, ln[0][1] // (img.height * 2 + gap))
+        lines.append([(xs[i] + w[0] // 2, (w[1] - i * (img.height * 2 + gap)) // 2, max(1, w[2] // 2), max(1, w[3] // 2), w[4])
+                      for w in ln])
+    return lines
+
+
+def _bar_lines(img, pattern):
+    """讀遊戲最上面那一排：先照原大小讀，沒有想找的字再放大讀。"""
+    lines = _ocr_lines(img.crop((0, 0, img.width, max(60, int(img.height * 0.3)))))
+    if not _find_words(lines, pattern):
+        big = _ocr_lines_2x(img.crop((0, 0, img.width, min(img.height, max(70, int(img.height * 0.1))))))
+        if _find_words(big, pattern):
+            return big
+    return lines
+
+
 def _ocr_image(img):
     """讀一張圖，回傳文字（已去掉空白、統一 +／）。"""
     return "\n".join(_ocr_norm("".join(w[4] for w in ln)) for ln in _ocr_lines(img))
@@ -1168,7 +1199,7 @@ def ocr_pending(visible_only=True):
         img = print_window(h)
         if img is None:
             continue
-        text = _ocr_image(img.crop((0, 0, img.width, max(60, int(img.height * 0.3)))))
+        text = "\n".join(_ocr_norm("".join(w[4] for w in ln)) for ln in _bar_lines(img, r"(?<!動)收成"))
         m = re.search(r"收成\+?\D{0,2}?(\d[\d,.]*[kK萬]?)/(\d[\d,.]*[kK萬]?)", text)
         if m:
             try:
@@ -1188,6 +1219,9 @@ def ocr_harvest_toast():
         if img is None:
             continue
         got = parse_toast(_ocr_image(img.crop((int(img.width * 0.5), int(img.height * 0.5), img.width, img.height))))
+        if not got:  # 字太小 → 只放大右下角再讀一次
+            c = img.crop((max(0, img.width - 700), max(0, img.height - 400), img.width, img.height))
+            got = parse_toast("\n".join(_ocr_norm("".join(w[4] for w in ln)) for ln in _ocr_lines_2x(c)))
         if got:
             return got
     return None
@@ -1729,7 +1763,7 @@ def point_owner(x, y):
 def locate_harvest():
     """在遊戲畫面上找「收成」按鈕。回傳 dict：
     state = ok（x, y＝按鈕中心）／menu（停在主選單，x, y＝「繼續遊戲」）／empty（看得到遊戲但沒找到按鈕）
-          ／covered（被別的視窗擋住）／min（縮小了）／none（沒開遊戲）"""
+          ／site（停在 CR Rank 網站的其他頁，還沒進遊戲）／covered（被別的視窗擋住）／min（縮小了）／none（沒開遊戲）"""
     cands = [(t, h) for pri, t, h in _chromium_pages() if pri < 1]
     if not cands:
         return {"state": "none"}
@@ -1743,16 +1777,26 @@ def locate_harvest():
             continue
         l, t, _, _ = window_rect(h)
         imgs.append((h, img, l, t))
-        hit = _find_words(_ocr_lines(img.crop((0, 0, img.width, max(60, int(img.height * 0.3))))), _HARVEST_BTN)
+        hit = _find_words(_bar_lines(img, _HARVEST_BTN), _HARVEST_BTN)
         if hit:
             x0, y0, x1, y1 = hit[0][1]
             return {"state": "ok", "x": l + (x0 + x1) // 2, "y": t + (y0 + y1) // 2, "hwnd": h, "text": hit[0][0]}
+    site = None
     for h, img, l, t in imgs:
-        hit = _find_words(_ocr_lines(img), _MENU_BTN)
+        lines = _ocr_lines(img)
+        hit = _find_words(lines, _MENU_BTN)
         if hit:
             x0, y0, x1, y1 = hit[0][1]
             return {"state": "menu", "x": l + (x0 + x1) // 2, "y": t + (y0 + y1) // 2, "hwnd": h}
-    return {"state": "empty", "hwnd": vis[0]}
+        if site is None and is_site_page(lines, img.height):
+            site = h
+    return {"state": "site", "hwnd": site} if site and len(imgs) == 1 else {"state": "empty", "hwnd": vis[0]}
+
+
+def is_site_page(lines, height):
+    """是不是 CR Rank 網站的一般頁面（首頁、排行榜…）：最上面一排有網站選單，遊戲裡沒有。"""
+    txt = "".join(_ocr_norm(w[4]) for ln in lines for w in ln if w[1] < max(120, height * 0.12))
+    return "知識領土" not in txt and sum(k in txt for k in ("首頁", "排行榜", "資訊", "社群", "回主站", "搜尋")) >= 3
 
 
 def click_through_self(x, y, restore=True):
@@ -1821,12 +1865,15 @@ def _number_before_rate(img, box):
 
 
 def _tiled_number(img, box):
-    """把同一個數字用幾種倍數、重複排成一張圖：辨識只會漏字不會多字，一次讀完再挑最完整的。"""
-    from PIL import Image, ImageOps
+    """把同一個數字用幾種倍數、重複排成一張圖，一次讀完再挑最完整的。
+    遊戲的數字很粗，直接讀常認不出 7（337k 變成 33~k）→ 大部分先把筆畫變細再讀。"""
+    from PIL import Image, ImageFilter, ImageOps
     c = ImageOps.invert(ImageOps.grayscale(img.crop(box)))
     bg, rows = c.getpixel((1, 1)), []
-    for sc in (2.5, 3, 3.5, 4, 5):
+    for sc, thin in ((3, 3), (4, 3), (4, 5), (5, 5), (3.5, 0)):
         z = c.resize((max(1, int(c.width * sc)), max(1, int(c.height * sc))), Image.LANCZOS)
+        if thin:
+            z = z.filter(ImageFilter.MaxFilter(thin))  # 白底黑字：取最亮＝筆畫變細
         gap = int(z.height * 1.2)
         strip = Image.new("L", ((z.width + gap) * 5 + gap, z.height * 3), bg)
         for i in range(5):
@@ -1848,6 +1895,9 @@ def best_number(tokens):
     if not good:
         return None
     longest = max(len(t) for t in good)
+    odd = Counter(len(t) for t in tokens if len(t) > longest and re.fullmatch(r"\d[^\s]*[kKmM萬]", t))
+    if any(n >= 3 for n in odd.values()):  # 常常讀到更長、但有字認不出來（33~k）→ 現在這個是漏字的，不能用
+        return None
     top = [t for t in good if len(t) == longest]
     return top[0] if len(top) == 1 else None  # 一樣長但不同 → 不確定，寧可不用
 
@@ -1861,6 +1911,139 @@ def number_floor(text):
     return float(digits) * unit - (step / 2 if unit != 1 else 0)
 
 
+# 遊戲數字用的字型 Lilita One（只留 0-9 . , k K M）。Copyright (c) 2011 Juan Montoreano，SIL Open Font License 1.1（http://scripts.sil.org/OFL）
+_NUM_FONT = """
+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
+"""
+_NUM_CAP = 30  # 比對時把數字放大／縮小到 30 點高
+_NUM_PART = re.compile(r"\d+(?:\.\d?)?[kKM]?|\d{1,3}(?:,\d{3})*(?:,\d{0,3})?")
+_NUM_FULL = re.compile(r"\d+(?:\.\d)?[kKM]?|\d{1,3}(?:,\d{3})+")
+_num_cache = {}
+
+
+def _num_glyph(c, blur):
+    """一個字的樣子（稍微模糊，像螢幕上放大後那樣）：(圖, 左留白, 字的左緣, 字的右緣, 前進寬度)"""
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    key = (c, round(blur, 1))
+    if key not in _num_cache:
+        if "font" not in _num_cache:
+            import io
+            _num_cache["font"] = ImageFont.truetype(io.BytesIO(base64.b64decode(_NUM_FONT)), round(_NUM_CAP / 45.5 * 64))
+        f = _num_cache["font"]
+        l, t, r, b = f.getbbox(c)
+        im = Image.new("L", (r + 12, _NUM_CAP + 22))
+        ImageDraw.Draw(im).text((6, 8 - f.getbbox("0")[1]), c, font=f, fill=255)
+        _num_cache[key] = (im.filter(ImageFilter.GaussianBlur(blur)), 6, l, r, f.getlength(c))
+    return _num_cache[key]
+
+
+def match_number(crop):
+    """拿遊戲的字型一個字一個字比對，回傳 [(差異, 文字)…]（差異小的在前）。crop＝深色底、淺色數字。"""
+    from PIL import Image, ImageChops, ImageOps, ImageStat
+    g = ImageOps.grayscale(crop)
+    v = sorted(g.tobytes())
+    lo, hi = v[len(v) // 5], v[-1 - len(v) // 50]
+    if hi - lo < 80:
+        return []
+    g = g.point([max(0, min(255, (i - lo) * 255 // (hi - lo))) for i in range(256)])
+    bb = g.point([255 if i > 100 else 0 for i in range(256)]).getbbox()
+    if not bb or bb[3] - bb[1] < 7:
+        return []
+    g = ImageOps.expand(g, 6, 0)
+    xl, y0, xr, y1 = (i + 6 for i in bb)
+    best = {}
+    for hh in (y1 - y0, (y1 - y0) * 0.87):  # 有逗號時，整串會比數字高一點
+        for dc in (-1, -0.7, -0.4, -0.1, 0.2, 0.5):
+            cap = hh + dc
+            k = _NUM_CAP / cap
+            w = round((xr - xl + 3) * k)
+            blur = k * 0.45
+            for dy in (-0.25, 0.25):
+                z = g.transform((w, _NUM_CAP + 22), Image.AFFINE,
+                                (1 / k, 0, xl - 1.5, 0, 1 / k, y0 + (hh - cap) / 2 + dy - 8 / k), Image.BICUBIC)
+                ink = ImageStat.Stat(z).sum[0] / 255 or 1
+                beam = [("", 1.5 * k, Image.new("L", z.size))]
+                while beam:
+                    nxt = []
+                    for txt, x, base in beam:
+                        for c in "0123456789.,kKM":
+                            t = txt + c
+                            if not _NUM_PART.fullmatch(t):
+                                continue
+                            im, pad, l, r, adv = _num_glyph(c, blur)
+                            for d in (-0.6, 0, 0.6):
+                                xx = x + d * k - (0 if txt else l)
+                                if xx + r > w + 1.2 * k:
+                                    continue
+                                n = Image.new("L", z.size)
+                                n.paste(im, (round(xx - pad), 0))
+                                n = ImageChops.lighter(n, base)
+                                df = ImageChops.difference(n, z)
+                                cut = max(2, min(w, round(xx + r - 0.5 * k)))
+                                nxt.append((ImageStat.Stat(df.crop((0, 0, cut, z.height))).sum2[0] / cut, t, xx + adv, n))
+                                e = ImageStat.Stat(df).sum2[0] / 65025 / ink
+                                if e < best.get(t, 9):
+                                    best[t] = e
+                    nxt.sort(key=lambda q: q[0])
+                    beam, seen = [], set()
+                    for q in nxt:
+                        if q[1] not in seen:
+                            seen.add(q[1])
+                            beam.append(q[1:])
+                            if len(beam) >= 4:
+                                break
+        if min(best.values(), default=9) < 0.062:
+            break
+    return sorted((e, t) for t, e in best.items() if _NUM_FULL.fullmatch(t))
+
+
+def read_gold(top, box):
+    """top＝遊戲上方的畫面，box＝「收成」的範圍 → 金幣（保守值），讀不準就回傳 None。"""
+    nb = _number_before_rate(top, box)
+    if not nb:
+        return None
+    r = match_number(top.crop(nb))
+    if len(r) > 1 and r[0][0] < 0.07 and r[1][0] > r[0][0] * 1.05:
+        return number_floor(r[0][1])
+    # 對不上（例如遊戲換了字型）→ 改用 Windows 的文字辨識，它只會漏字、讀得偏少，不會多花錢
+    toks = []
+    for ln in _ocr_lines(_tiled_number(top, nb)):
+        # 同一行的 5 份之間有大空隙 → 依空隙切開
+        cur, end = "", None
+        for w in ln:
+            if end is not None and w[0] - end > w[3] * 0.6:
+                toks.append(cur)
+                cur = ""
+            cur += w[4]
+            end = w[0] + w[2]
+        toks.append(cur)
+    best = best_number(toks)
+    return number_floor(best) if best else None
+
+
 def ocr_gold():
     """用畫面辨識讀目前的金幣（保守值），讀不準就回傳 None。"""
     for t, h in _visible_game_windows(True):
@@ -1868,25 +2051,10 @@ def ocr_gold():
         if img is None:
             continue
         top = img.crop((0, 0, img.width, max(60, int(img.height * 0.3)))).convert("RGB")
-        hit = _find_words(_ocr_lines(top), r"(?<!動)收成")
-        for _, box in hit:
-            nb = _number_before_rate(top, box)
-            if not nb:
-                continue
-            toks = []
-            for ln in _ocr_lines(_tiled_number(top, nb)):
-                # 同一行的 5 份之間有大空隙 → 依空隙切開
-                cur, end = "", None
-                for w in ln:
-                    if end is not None and w[0] - end > w[3] * 0.6:
-                        toks.append(cur)
-                        cur = ""
-                    cur += w[4]
-                    end = w[0] + w[2]
-                toks.append(cur)
-            best = best_number(toks)
-            if best:
-                return number_floor(best)
+        for _, box in _find_words(_bar_lines(img, r"(?<!動)收成"), r"(?<!動)收成"):
+            v = read_gold(top, box)
+            if v is not None:
+                return v
     return None
 
 
@@ -3638,8 +3806,8 @@ class App:
                 return "empty"  # 剛收完時按鈕會消失、等級按鈕移到同一個位置 → 盲點會點開「玩家」視窗擋住遊戲
             if st in ("covered", "min") or (st == "none" and self.seen_game):
                 return st
-            if st == "menu":
-                return "menu"
+            if st in ("menu", "site"):
+                return st
             # 沒找到按鈕（辨識不到，或用的不是 Chrome／Edge）→ 點原本設定的位置
             if st == "empty":
                 l, t, r, b = window_rect(loc["hwnd"])
@@ -3650,6 +3818,7 @@ class App:
 
     REASONS = {"covered": "遊戲視窗被別的視窗擋住了，點不到「收成」。", "min": "遊戲視窗縮到最小了，點不到「收成」。",
                "none": "找不到遊戲視窗，Chrome 可能關掉了。", "menu": "遊戲停在主選單，按「繼續遊戲」沒有反應。",
+               "site": "還沒進到遊戲：視窗停在 CR Rank 網站。請點網站上面的「遊戲」進去。",
                "empty": "看得到遊戲，但找不到「收成」按鈕。",
                "miss": "點了「收成」但沒有收到，可能有其他視窗（例如「玩家」「商店」）擋著，或網路斷線了。"}
 

@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from tkinter import filedialog, messagebox, ttk
 
 APP_NAME = "CR Rank 自動收成器"
-APP_VERSION = "2.5"
+APP_VERSION = "2.6"
 REPO = "cxu4425-beep/crrank-autoclicker"
 GAME_URL = "https://crrank.xpgs25.com/game"
 
@@ -88,7 +88,12 @@ SETTINGS_FILE = os.path.join(app_dir(), "crrank_clicker_settings.json")
 DEFAULTS = {"x": 0, "y": 0, "interval": 60, "unit": "秒", "jitter": 0,
             "limit": 0, "restore": True, "click_now": True, "port": 8765,
             "buy_mode": "restock", "buy_every": 30, "buy_offset": 10, "buy_now": True,
-            "buy_slot": 0, "buy_rotate": False, "auto_rate": True, "remote_on": True, "remote_click": True}
+            "buy_slot": 0, "buy_rotate": False, "auto_rate": True, "remote_on": True, "remote_click": True,
+            "auto_find": True, "idle_on": True, "idle_sec": 5,
+            "alert_on": True, "alert_local": True, "alert_webhook": "", "alert_ntfy": "",
+            "sched_on": False, "sched_from": "08:00", "sched_to": "24:00", "sched_mode": "pause", "sched_slow": 60,
+            "budget_on": False, "budget_keep": 0, "budget_max": 0,
+            "tray_close": False, "auto_open": True, "auto_update": True}
 NUM_SLOTS = 3
 
 
@@ -102,7 +107,7 @@ def step_action(st):
         return f"滾動{'↓' if st.get('dir', 'down') == 'down' else '↑'}{st.get('amount', 3)}格"
     return "點擊"
 UNIT_SEC = {"秒": 1, "分": 60, "時": 3600}
-RESTOCK_SEC = 1800  # 商店每 30 分鐘（整點、半點）全服補貨
+RESTOCK_SEC = 300  # 商店每 5 分鐘（:00、:05、:10…）全服補貨
 
 # 購買範本：(步驟名稱, 點幾次, 點完等幾秒)
 BUY_TEMPLATE = [("打開「物品」", 1, 1.2), ("點「商店」分頁", 1, 1.0), ("點商品分類（道具／地形）", 1, 1.0),
@@ -174,6 +179,7 @@ p.innerHTML='<div data-h style="font-weight:bold;cursor:move;user-select:none;di
 '<button data-br style="font-size:13px">讀取商品</button> <button data-b1 style="font-size:13px">立即買一次</button><br>'+
 '<label><input type="radio" name="cracb" value="restock"> 每次補貨後買</label><br>'+
 '<label><input type="radio" name="cracb" value="min"> 每 <input data-bm type="number" min="1" style="width:52px;font-size:14px"> 分鐘檢查</label><br>'+
+'<div title="買之前會看價格和目前金幣，超過就不買；0＝不限制">至少留 <input data-kp type="number" min="0" style="width:78px;font-size:13px"> 金幣<br>每輪最多花 <input data-mb type="number" min="0" style="width:78px;font-size:13px"></div>'+
 '<button data-bg style="width:100%;margin-top:4px;padding:6px;font-size:14px;font-weight:bold;border:0;border-radius:8px;background:#8fd3ff;color:#222">開始自動購買</button>'+
 '<div data-bs style="font-size:12px;opacity:.85;margin-top:4px">勾選要買的商品後按開始</div></div></div>'+
 '<div style="border-top:1px solid #3a4052;margin-top:6px;padding-top:4px"><div data-xt style="font-weight:bold;cursor:pointer;user-select:none">&#9881;&#65039; 領取與提醒 <span data-xa>&#9662;</span></div>'+
@@ -241,22 +247,27 @@ function stockText(nm){var cd=findCard(nm);if(!cd)return 'gone';var li=cd.btn.cl
 function tabSel(t){return t&&t.getAttribute('aria-selected')=='true';}
 function shopDlg(){var ds=document.querySelectorAll('[role=dialog]');for(var i=0;i<ds.length;i++){var h=ds[i].querySelector('h1,h2,h3');if(h&&h.textContent.trim()=='商店')return ds[i];}return null;}
 function byText(sel,txt,root){var a=(root||document).querySelectorAll(sel);for(var i=0;i<a.length;i++){if(!p.contains(a[i])&&a[i].textContent.trim().indexOf(txt)==0)return a[i];}return null;}
-async function openShop(){var d=shopDlg();if(d){await waitFor(shopReady,8000);return{opened:false};}var t0=byText('[role=tab]','商店');if(t0){t0.click();if(await waitFor(shopDlg,5000)){await waitFor(shopReady,8000);return{opened:false};}}var b=byText('button','物品');if(!b)return null;b.click();
+async function openShop(){await ensureGame();var d=shopDlg();if(d){await waitFor(shopReady,8000);return{opened:false};}var t0=byText('[role=tab]','商店');if(t0){t0.click();if(await waitFor(shopDlg,5000)){await waitFor(shopReady,8000);return{opened:false};}}var b=document.querySelector('button[title^="物品"]')||byText('button','物品');if(!b)return null;b.click();
 await waitFor(function(){return shopDlg()||byText('[role=tab]','商店');},6000);if(!shopDlg()){var t=byText('[role=tab]','商店');if(t){t.click();await waitFor(shopDlg,6000);}}if(!shopDlg())return null;await waitFor(shopReady,8000);return{opened:true};}
 function shopReady(){var d=shopDlg();return !!d&&(cards().length>0||/暫停營業|沒有商品/.test(d.textContent));}
 function closeShop(){var d=shopDlg();if(!d)return;var x=d.querySelector('button[title^="關閉"],button[aria-label^="關閉"]');if(x)x.click();}
-function cards(){var d=shopDlg(),out=[];if(!d)return out;var bs=d.querySelectorAll('button');for(var i=0;i<bs.length;i++){if(bs[i].textContent.trim()!='購買')continue;var li=bs[i].closest('li');var q=li&&li.querySelector('p');if(!q)continue;var nm='';for(var j=0;j<q.childNodes.length;j++){if(q.childNodes[j].nodeType==3)nm+=q.childNodes[j].textContent;}nm=nm.trim();var m=/庫存\s*[×x]\s*(\d+)/.exec(li.textContent);if(nm)out.push({name:nm,btn:bs[i],stock:m?+m[1]:1});}return out;}
+function cards(){var d=shopDlg(),out=[];if(!d)return out;var bs=d.querySelectorAll('button');for(var i=0;i<bs.length;i++){if(bs[i].textContent.trim()!='購買')continue;var li=bs[i].closest('li');if(!li)continue;var im=li.firstElementChild&&li.firstElementChild.getAttribute('title'),q=li.querySelector('p');var nm=im||'';if(!nm&&q){for(var j=0;j<q.childNodes.length;j++){if(q.childNodes[j].nodeType==3)nm+=q.childNodes[j].textContent;}}nm=nm.trim();var pc=li.querySelector('svg.lucide-coins'),pt=pc&&pc.parentElement.textContent.trim();var m=/庫存\s*[×x]\s*(\d+)/.exec(li.textContent);if(nm)out.push({name:nm,btn:bs[i],stock:m?+m[1]:1,price:pt&&/^[\d,.]+[kKmM萬]?$/.test(pt)?num(pt):null});}return out;}
+function goldNow(){var e=document.querySelector('[title^="金幣・每小時產出"]');var m=e&&/^\s*([\d,.]+)([kKmM萬]?)/.exec(e.innerText||e.textContent||'');if(!m)return null;var v=num(m[1]+m[2]),u=m[2]?num('1'+m[2]):0,d=(m[1].split('.')[1]||'').length;return v-(u?u/Math.pow(10,d)/2:0);}
+function budgetOk(price,spent){if(!c.keep&&!c.maxb)return true;if(price===null){B.why='讀不到價格，為了不超過預算先不買';return false;}
+if(c.maxb&&spent+price>c.maxb){B.why='這一輪已花 '+spent+'，再買會超過上限 '+c.maxb;return false;}
+if(c.keep){var g=goldNow();if(g===null||g-price<c.keep){B.why=g===null?'讀不到金幣，先不買':'再買會低於要保留的 '+c.keep+' 金幣';return false;}}return true;}
+async function ensureGame(){var b=document.querySelector('[data-testid="menu-continue"]')||byText('button','繼續遊戲');if(!b)return;b.click();await waitFor(function(){return !document.querySelector('[data-testid="menu-continue"]')&&!byText('button','繼續遊戲');},6000);await sleep(500);}
 function findCard(nm){var cs=cards();for(var i=0;i<cs.length;i++){if(cs[i].name==nm)return cs[i];}return null;}
 async function eachCat(fn){var d=shopDlg();var tl=d&&(d.querySelector('[role=tablist][aria-label="商店分類"]')||d.querySelectorAll('[role=tablist]')[1]);var n=tl?tl.querySelectorAll('[role=tab]').length:0;if(!n){await fn();return;}
 for(var i=0;i<n;i++){d=shopDlg();if(!d)return;tl=d.querySelector('[role=tablist][aria-label="商店分類"]')||d.querySelectorAll('[role=tablist]')[1];if(!tl)return;var tb=tl.querySelectorAll('[role=tab]')[i];var was=tabSel(tb);tb.click();
 await waitFor(function(){var dd=shopDlg();var ll=dd&&(dd.querySelector('[role=tablist][aria-label="商店分類"]')||dd.querySelectorAll('[role=tablist]')[1]);var t2=ll&&ll.querySelectorAll('[role=tab]')[i];return !t2||tabSel(t2)||(was&&t2);},5000);
 await waitFor(shopReady,6000);await fn();}}
 function restockAt(){var d=shopDlg();var m=d&&/下次補貨\s*(\d+(?::\d+)+)/.exec(d.textContent);if(!m)return 0;var s=0,a=m[1].split(':');for(var i=0;i<a.length;i++)s=s*60+(+a[i]);return Date.now()+s*1000+5000;}
-async function buyRun(){if(B.busy||(typeof X!='undefined'&&X.busy))return;B.busy=true;bupd();var got=[];try{var o=await openShop();if(!o){B.log='打不開商店（先關掉其他視窗）';return;}
+async function buyRun(){if(B.busy||(typeof X!='undefined'&&X.busy))return;B.busy=true;B.why='';var spent=0;bupd();var got=[];try{var o=await openShop();if(!o){B.log='打不開商店（先關掉其他視窗）';return;}
 await eachCat(async function(){var cs=cards();for(var i=0;i<cs.length;i++){var nm=cs[i].name;if(c.buy.indexOf(nm)<0)continue;var k=0,cap=Math.max(1,cs[i].stock);
-while(k<cap){var cd=findCard(nm);if(!cd||cd.btn.disabled)break;var before=stockText(nm);cd.btn.click();k++;
+while(k<cap){var cd=findCard(nm);if(!cd||cd.btn.disabled||!budgetOk(cd.price,spent))break;var before=stockText(nm);cd.btn.click();k++;spent+=cd.price||0;
 await waitFor(function(){var s=stockText(nm);return s!=before&&!/\|true$/.test(s)||s=='gone'||(s!=before&&!/庫存/.test(s));},10000);}if(k)got.push(nm+' ×'+k);}});
-B.next=restockAt();if(o.opened)closeShop();B.log=got.length?'買到 '+got.join('、'):'沒有可買的（缺貨或已買完）';}
+B.next=restockAt();if(o.opened)closeShop();B.log=(got.length?'買到 '+got.join('、')+(spent?'（'+spent+' 金幣）':''):B.why?'':'沒有可買的（缺貨或已買完）')+(B.why?(got.length?' · ':'')+B.why:'');}
 catch(e){B.log='錯誤：'+e.message;}finally{B.busy=false;bupd();}}
 async function scanItems(){if(B.busy)return;B.busy=true;B.log='讀取中…';bupd();try{var o=await openShop();if(!o){B.log='打不開商店';return;}var names=[];
 await eachCat(async function(){var cs=cards();for(var i=0;i<cs.length;i++)if(names.indexOf(cs[i].name)<0)names.push(cs[i].name);});
@@ -272,6 +283,8 @@ q('data-bt').onclick=function(){var bb=q('data-bb'),o=bb.style.display=='none';b
 q('data-br').onclick=scanItems;q('data-b1').onclick=function(){buyRun();};
 var bm=q('data-bm');bm.value=c.bmin;bm.onchange=function(){c.bmin=Math.max(1,parseFloat(bm.value)||10);bm.value=c.bmin;save();if(B.on)bsched();};
 var brs=p.querySelectorAll('input[name=cracb]');for(var bi=0;bi<brs.length;bi++){(function(r){r.checked=r.value==c.bmode;r.onchange=function(){c.bmode=r.value;save();if(B.on)bsched();};})(brs[bi]);}
+var kp=q('data-kp'),mb=q('data-mb');kp.value=c.keep||0;mb.value=c.maxb||0;
+kp.onchange=function(){c.keep=Math.max(0,parseFloat(kp.value)||0);kp.value=c.keep;save();};mb.onchange=function(){c.maxb=Math.max(0,parseFloat(mb.value)||0);mb.value=c.maxb;save();};
 function bstop(){B.on=false;c.bon=false;save();clearTimeout(B.t);bupd();}
 q('data-bg').onclick=function(){if(B.on){bstop();return;}if(!c.buy.length){B.log='先勾選要買的商品';bupd();return;}B.on=true;c.bon=true;save();buyRun().then(bsched);};
 setInterval(function(){if(B.on||B.busy)bupd();},1000);renderList();bupd();
@@ -283,7 +296,7 @@ function xupd(){q('data-xs').textContent=X.busy?'領取中…':X.log;}
 function dlgWithTab(name){var ds=document.querySelectorAll('[role=dialog]');for(var i=0;i<ds.length;i++){var ts=ds[i].querySelectorAll('[role=tab]');for(var j=0;j<ts.length;j++)if(ts[j].textContent.trim().indexOf(name)==0)return ds[i];}return null;}
 function claimBtns(d){var out=[];if(!d)return out;var bs=d.querySelectorAll('button');for(var i=0;i<bs.length;i++){if(!bs[i].disabled&&bs[i].textContent.trim()=='領取'&&!p.contains(bs[i]))out.push(bs[i]);}return out;}
 async function claimAll(){if(X.busy||B.busy)return;X.busy=true;xupd();var got=0;try{var opened=false;
-if(!dlgWithTab('成就')){var b=byText('button','任務');if(!b){X.log='找不到「任務」按鈕';return;}b.click();opened=true;await waitFor(function(){return dlgWithTab('成就');},6000);}
+await ensureGame();if(!dlgWithTab('成就')){var b=document.querySelector('button[title^="任務"]')||byText('button','任務');if(!b){X.log='找不到「任務」按鈕';return;}b.click();opened=true;await waitFor(function(){return dlgWithTab('成就');},6000);}
 var d=dlgWithTab('成就');if(!d){X.log='打不開任務視窗（先關掉其他視窗）';return;}
 var tabs=['任務','成就'];for(var ti=0;ti<tabs.length;ti++){d=dlgWithTab('成就');if(!d)break;var tb=byText('[role=tab]',tabs[ti],d);if(tb&&!tabSel(tb)){tb.click();await waitFor(function(){var x=byText('[role=tab]',tabs[ti],dlgWithTab('成就'));return tabSel(x);},4000);}
 await waitFor(function(){var dd=dlgWithTab('成就');return dd&&/領取|已完成|未完成|\d+\s*\/\s*\d+/.test(dd.textContent);},4000);
@@ -292,12 +305,12 @@ await waitFor(function(){return !document.contains(btn)||btn.textContent.trim()!
 if(opened){var dd=dlgWithTab('成就');var x=dd&&dd.querySelector('button[title^="關閉"],button[aria-label^="關閉"]');if(x)x.click();}
 X.log=new Date().toTimeString().slice(0,5)+' '+(got?'領取了 '+got+' 個獎勵':'沒有可以領的');}catch(e){X.log='錯誤：'+e.message;}finally{X.busy=false;xupd();}}
 function clSched(){clearTimeout(X.t);if(!c.cl)return;var ms=Math.max(5,c.clm)*60000;X.at=Date.now()+ms;X.t=setTimeout(function(){claimAll().then(clSched);},ms);}
-function energy(){var el=document.querySelector('[title^="能量"]');if(!el)return null;var m=/([\d,]+)\s*\/\s*([\d,]+)/.exec(el.textContent);return m?{cur:num(m[1]),max:num(m[2])}:null;}
+function energy(){var el=document.querySelector('[title^="能量"]');if(!el)return null;var m=/([\d,.]+[kKmM萬]?)\s*\/\s*([\d,.]+[kKmM萬]?)/.exec(el.textContent);return m?{cur:num(m[1]),max:num(m[2])}:null;}
 function notify(tt,body){var ok=false;try{if(window.CRAndroid&&CRAndroid.notify){CRAndroid.notify(tt,body);ok=true;}else if('Notification' in window&&Notification.permission=='granted'){new Notification(tt,{body:body});ok=true;}}catch(e){}
 if(c.wh&&/^https:\/\/(canary\.|ptb\.)?(discord|discordapp)\.com\/api\/webhooks\//.test(c.wh)){var fd=new FormData();fd.append('content','**'+tt+'** '+body);fetch(c.wh,{method:'POST',mode:'no-cors',body:fd}).catch(function(){});ok=true;}
 X.log=new Date().toTimeString().slice(0,5)+(ok?' 已通知：'+tt:' 沒有可用的通知方式（允許瀏覽器通知或填 Webhook）');xupd();return ok;}
 function askPerm(){try{if(!window.CRAndroid&&'Notification' in window&&Notification.permission=='default')Notification.requestPermission();}catch(e){}}
-function checkEnergy(){if(!c.en)return;var e=energy();if(!e||!e.max)return;var pct=e.cur/e.max*100;if(pct>=c.enp){if(!X.enSent){X.enSent=true;notify('知識領土：能量快滿了','目前 '+e.cur+'/'+e.max+'，回來答題吧！');}}else if(pct<c.enp-5)X.enSent=false;}
+function checkEnergy(){if(!c.en)return;var e=energy();if(!e||!e.max)return;var pct=e.cur/e.max*100;if(pct>=c.enp){if(!X.enSent){X.enSent=true;notify('知識領土：能量快滿了','目前 '+Math.floor(e.cur)+'/'+Math.floor(e.max)+'，回來答題吧！');}}else if(pct<c.enp-5)X.enSent=false;}
 setInterval(checkEnergy,30000);
 q('data-xt').onclick=function(){var bb=q('data-xb'),o=bb.style.display=='none';bb.style.display=o?'':'none';q('data-xa').innerHTML=o?'&#9652;':'&#9662;';};
 var cl=q('data-cl'),clm=q('data-clm'),en=q('data-en'),enp=q('data-enp'),wh=q('data-wh');
@@ -460,7 +473,11 @@ class Clicker:
         self.lock = threading.Lock()
         self.on_change = lambda: None
         self.smart_fn = None      # (after_click, stop_evt) -> 到快滿還有幾秒或 None
-        self.pre_click_fn = None  # (stop_evt) -> 點擊前取樣（畫面辨識估算產量用）
+        self.click_fn = None      # (stop_evt 或 None) -> "ok" 或沒點成的原因
+        self.post_fn = None       # (點擊時間, stop_evt)：點完讀「領取產出」、記錄
+        self.gate_fn = None       # (stop_evt) -> False 代表被停止（休息時段在這裡等）
+        self.retry_fn = None      # (原因) -> 沒點成時多久後再試
+        self.adjust_fn = None     # (秒) -> 依時段調整後的秒數
 
     def interval_sec(self):
         return max(0.1, float(self.s["interval"]) * UNIT_SEC.get(self.s["unit"], 1))
@@ -481,47 +498,63 @@ class Clicker:
             self.stop_evt.set()
         self.on_change()
 
-    def once(self):
-        click_at(self.s["x"], self.s["y"], self.s["restore"])
-        self.count += 1
+    def once(self, evt=None):
+        """點一次收成。evt＝自動連點那一輪的停止事件；None＝手動點（不用等使用者停手）。
+        回傳 "ok" 或沒點成的原因。"""
+        if self.click_fn:
+            res = self.click_fn(evt)
+        else:
+            click_at(self.s["x"], self.s["y"], self.s["restore"])
+            res = "ok"
+        if res == "ok":
+            self.count += 1
+        return res
+
+    def _sleep(self, evt, sec):
+        """等 sec 秒；中途被停止回傳 True。"""
+        self.next_at = time.time() + sec
+        return evt.wait(max(0, sec))
 
     def _loop(self, evt):
         done = 0
         if not self.s.get("click_now", True):
-            self.next_at = time.time() + self._wait(evt=evt)
-            if evt.wait(max(0, self.next_at - time.time())):
+            if self._sleep(evt, self._wait(evt=evt)):
                 return
         while not evt.is_set():
-            if self.s.get("auto_rate") and self.pre_click_fn:
-                try:
-                    self.pre_click_fn(evt)
-                except Exception:
-                    pass
+            if self.gate_fn and not self.gate_fn(evt):
+                return
+            res = self.once(evt)
+            t_click = time.time()
+            if evt.is_set():
+                return
+            if res != "ok":  # 沒點成（遊戲被擋住、沒開…）→ 等一下再試
+                if self._sleep(evt, self.retry_fn(res) if self.retry_fn else self.interval_sec()):
+                    return
+                continue
+            done += 1
+            self.next_at = t_click + self.interval_sec()  # 讀遊戲畫面時先顯示原本的間隔
+            if self.post_fn:
+                self.post_fn(t_click, evt)
                 if evt.is_set():
                     return
-            self.once()
-            done += 1
             lim = int(self.s.get("limit") or 0)
             if lim and done >= lim:
                 self.running = False
                 self.on_change()
                 return
-            self.next_at = time.time() + self.interval_sec()  # 讀遊戲畫面時先顯示原本的間隔
-            w = self._wait(after_click=True, evt=evt)
-            if evt.is_set():
-                return
-            self.next_at = time.time() + w
-            if evt.wait(max(0, self.next_at - time.time())):
+            w = self._wait(after_click=True, evt=evt, t_click=t_click)
+            if evt.is_set() or self._sleep(evt, w):
                 return
 
-    def _wait(self, after_click=False, evt=None):
+    def _wait(self, after_click=False, evt=None, t_click=None):
         j = float(self.s.get("jitter") or 0)
         base = None
         if self.s.get("auto_rate") and self.smart_fn:
             base = self.smart_fn(after_click, evt or self.stop_evt)  # 自動判斷：讀遊戲畫面算出快滿前的時間
         if base is None:
-            base = self.interval_sec()
-        return max(0.1, base + (random.uniform(-j, j) if j else 0))
+            base = self.interval_sec() - (time.time() - t_click if t_click else 0)
+        w = max(0.1, base + (random.uniform(-j, j) if j else 0))
+        return self.adjust_fn(w) if self.adjust_fn else w
 
     def status(self):
         return {"running": self.running, "count": self.count, "x": self.s["x"], "y": self.s["y"],
@@ -542,6 +575,9 @@ class BuyRunner:
         self.stop_evt = threading.Event()
         self.thread = None
         self.on_change = lambda: None
+        self.gate_fn = None   # () -> False 代表現在是休息時段
+        self.gold_fn = None   # () -> 目前金幣（保守值）或 None
+        self.alert_fn = None  # (原因)：預算擋下來時通知
 
     def next_time(self):
         now = time.time()
@@ -552,6 +588,10 @@ class BuyRunner:
 
     def run_once(self, check_stop=False):
         if self.busy:
+            return
+        if check_stop and self.gate_fn and not self.gate_fn():
+            self.log = "休息時段，先不買"
+            self.on_change()
             return
         slots = self.s.get("buy_slots") or []
 
@@ -572,6 +612,14 @@ class BuyRunner:
         restore = self.s.get("restore", True)
         try:
             done = []
+            gold = self.gold_fn() if self.s.get("budget_on") and self.s.get("budget_keep") and self.gold_fn else None
+            bud = Budget(self.s, gold)
+            why = bud.blocked()
+            if why:
+                self.log = time.strftime("%H:%M:%S") + " " + why
+                if self.alert_fn:
+                    self.alert_fn(why)
+                return
             for sl in order:
                 self.current = sl.get("name", "")
                 self.on_change()
@@ -581,6 +629,8 @@ class BuyRunner:
                         if check_stop and self.stop_evt.is_set():
                             self.log = "已中途停止"
                             return
+                        if not bud.allow(step_price(st)):
+                            break  # 超過預算：這個商品不買了，後面的步驟（例如關閉商店）照做
                         if st.get("type") == "scroll":
                             scroll_at(st["x"], st["y"], st.get("dir", "down") == "down", st.get("amount", 3), restore)
                         else:
@@ -591,6 +641,12 @@ class BuyRunner:
                 done.append(sl.get("name", ""))
             self.runs += 1
             self.log = time.strftime("%H:%M:%S") + " 已執行 " + "→".join(done)
+            if bud.on and bud.spent:
+                self.log += f"（最多花 {int(bud.spent):,} 金幣）"
+            if bud.why:
+                self.log += f" · {bud.why}"
+                if self.alert_fn:
+                    self.alert_fn(bud.why)
         finally:
             self.busy = False
             self.on_change()
@@ -660,7 +716,7 @@ def finish_update_if_requested():
                 break
             except OSError:
                 time.sleep(0.5)
-        subprocess.Popen([target, "--cleanup", sys.executable])
+        subprocess.Popen([target, "--cleanup", sys.executable, "--resume"])
         sys.exit(0)
     if "--cleanup" in argv:
         path = argv[argv.index("--cleanup") + 1]
@@ -778,7 +834,9 @@ def _chromium_pages():
         if exe not in BROWSER_EXES:
             return True
         t = title.value
-        pri = 0 if "知識領土" in t else (0.5 if "CR Rank" in t else (2 if user32.IsIconic(h) else 1))
+        mine = "自動收成器" in t or "crrank-autoclicker" in t or "遠端遙控" in t  # 這個工具自己的網頁，不是遊戲
+        other = 2 if user32.IsIconic(h) else 1
+        pri = other if mine else (0 if "知識領土" in t else (0.5 if "CR Rank" in t or "CR World" in t else other))
         found.append((pri, t, h))  # 直接讀整個視窗（Chrome 會自動打開網頁的輔助功能樹）
         return True
 
@@ -933,7 +991,7 @@ foreach ($t in @("zh-Hant-TW", "zh-TW", "zh-Hans-CN", "ja-JP")) { try { $eng = [
 if (-not $eng) { exit 3 }
 $res = Await ($eng.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-foreach ($l in $res.Lines) { $l.Text }
+foreach ($l in $res.Lines) { ($l.Words | ForEach-Object { $r = $_.BoundingRect; "{0}|{1}|{2}|{3}|{4}" -f [int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height, $_.Text }) -join "`t" }
 """
 
 
@@ -1037,13 +1095,17 @@ def _ocr_ps1():
     return ps1
 
 
-def _ocr_image(img):
-    """用 Windows 內建的文字辨識讀一張圖，回傳文字（已去掉空白、統一 +／）。"""
+def _ocr_norm(t):
+    return t.replace(" ", "").replace("＋", "+").replace("十", "+").replace("／", "/")
+
+
+def _ocr_lines(img):
+    """用 Windows 內建的文字辨識讀一張圖，回傳 [一行的字 [(左, 上, 寬, 高, 文字)…]…]。"""
     import subprocess
     import tempfile
     ps1 = _ocr_ps1()
     if not ps1:
-        return ""
+        return []
     png = None
     try:
         fd, png = tempfile.mkstemp(prefix="crrank_ocr_", suffix=".png")
@@ -1053,14 +1115,45 @@ def _ocr_image(img):
                              capture_output=True, timeout=30, creationflags=0x08000000)  # 不跳出黑色視窗
         text = out.stdout.decode("utf-8", "replace")
     except Exception:
-        return ""
+        return []
     finally:
         if png:
             try:
                 os.remove(png)
             except OSError:
                 pass
-    return text.replace(" ", "").replace("＋", "+").replace("十", "+").replace("／", "/")
+    lines = []
+    for ln in text.splitlines():
+        ws = []
+        for w in ln.split("\t"):
+            p = w.split("|", 4)
+            if len(p) == 5:
+                try:
+                    ws.append((int(p[0]), int(p[1]), int(p[2]), int(p[3]), p[4]))
+                except ValueError:
+                    pass
+        if ws:
+            lines.append(ws)
+    return lines
+
+
+def _ocr_image(img):
+    """讀一張圖，回傳文字（已去掉空白、統一 +／）。"""
+    return "\n".join(_ocr_norm("".join(w[4] for w in ln)) for ln in _ocr_lines(img))
+
+
+def parse_toast(text):
+    """從「領取產出 +443 金幣、+322 建材」讀出 (金幣, 建材)；只產一種時另一種是 0；沒有回傳 None。"""
+    text = text.replace("\n", "")
+    i = text.find("領取產")
+    if i >= 0:
+        seg = text[i:i + 50]
+        g = re.search(r"(\d[\d,]*)金幣", seg)
+        m = re.search(r"(\d[\d,]*)建材", seg)
+        if g or m:
+            return (game_num(g.group(1)) if g else 0.0), (game_num(m.group(1)) if m else 0.0)
+    m = re.search(r"\+?(\d[\d,]*)金幣.{0,4}?\+?(\d[\d,]*)建材", text)
+    return (game_num(m.group(1)), game_num(m.group(2))) if m else None
 
 
 def _visible_game_windows(visible_only=True):
@@ -1094,13 +1187,9 @@ def ocr_harvest_toast():
         img = print_window(h)
         if img is None:
             continue
-        text = _ocr_image(img.crop((int(img.width * 0.5), int(img.height * 0.5), img.width, img.height))).replace("\n", "")
-        m = re.search(r"\+?(\d[\d,]*)金幣.{0,4}?\+?(\d[\d,]*)建材", text)
-        if m:
-            try:
-                return game_num(m.group(1)), game_num(m.group(2))
-            except ValueError:
-                continue
+        got = parse_toast(_ocr_image(img.crop((int(img.width * 0.5), int(img.height * 0.5), img.width, img.height))))
+        if got:
+            return got
     return None
 
 
@@ -1311,6 +1400,7 @@ chrome.runtime.onStartup.addListener(ensureAlarm);
 ensureAlarm();
 // 面板讀到的每小時產量 → 交給電腦版程式（只送到這台電腦的 127.0.0.1，給「自動判斷每小時產量」用）
 let cracPort = 0, cracBusy = false, cracNext = 0;
+const cracQueue = [];
 async function cracPost(p, body) {
   const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 800);
   try {
@@ -1319,7 +1409,9 @@ async function cracPost(p, body) {
   } catch (e) { return false; } finally { clearTimeout(t); }
 }
 chrome.runtime.onMessage.addListener(m => {
-  if (!m || m.type !== 'crac-rates' || cracBusy || Date.now() < cracNext) return;
+  if (!m || m.type !== 'crac-rates') return;
+  if (m.state && m.state.harvest && (cracBusy || Date.now() < cracNext)) { cracQueue.push(m.state); if (cracQueue.length > 20) cracQueue.shift(); return; }
+  if (cracBusy || Date.now() < cracNext) return;
   cracBusy = true;
   (async () => {
     const body = JSON.stringify(m.state);
@@ -1327,7 +1419,9 @@ chrome.runtime.onMessage.addListener(m => {
     cracPort = 0;
     for (let i = 0; i < 20; i++) { if (await cracPost(8765 + i, body)) { cracPort = 8765 + i; return; } }
     cracNext = Date.now() + 5 * 60 * 1000;  // 電腦版沒開：5 分鐘後再找
-  })().finally(() => { cracBusy = false; });
+    if (m.state && m.state.harvest) cracQueue.push(m.state);
+  })().then(async () => { while (cracPort && cracQueue.length) { if (!await cracPost(cracPort, JSON.stringify(cracQueue[0]))) break; cracQueue.shift(); } })
+    .finally(() => { cracBusy = false; });
 });
 chrome.alarms.onAlarm.addListener(async a => {
   if (a.name !== 'crac-tick') return;
@@ -1355,9 +1449,19 @@ EXT_RATES_JS = r"""
       var btn=[].slice.call(document.querySelectorAll('button')).filter(function(b){return /收成/.test(b.innerText||'');})[0];
       var m=btn&&/收成\s*\+\s*([\d,.]+[kKmM萬]?)\s*\/\s*([\d,.]+[kKmM萬]?)/.exec(btn.innerText);
       if(m)o.pending=[n(m[1]),n(m[2])];else if(btn)o.pending=[0,0];
+      var gt=document.querySelector('[title^="金幣・每小時產出"]'),gm=gt&&/^\s*([\d,.]+[kKmM萬]?)/.exec(gt.innerText||'');if(gm)o.have=gm[1];
       if(o.gold||o.mat){var r=chrome.runtime.sendMessage({type:'crac-rates',state:o});if(r&&r.catch)r.catch(function(){});}
     }catch(e){}
   }
+  /* 每次收成跳出的「領取產出 +金幣、+建材」（面板、手動、電腦版點的都算）→ 給電腦版做收成紀錄 */
+  var lastT='';
+  new MutationObserver(function(ms){ms.forEach(function(m){m.addedNodes.forEach(function(e){
+    if(e.nodeType!==1)return;var t=e.textContent||'';if(t.length>400)return;var i=t.indexOf('領取產出');if(i<0)return;
+    var seg=t.slice(i,i+60),g=/([\d,]+)\s*金幣/.exec(seg),b=/([\d,]+)\s*建材/.exec(seg);if(!g&&!b)return;
+    var h=[g?n(g[1]):0,b?n(b[1]):0],k=h.join('/')+'@'+Math.floor(Date.now()/5000);if(k===lastT)return;lastT=k;
+    try{var r=chrome.runtime.sendMessage({type:'crac-rates',state:{harvest:h,at:Date.now()}});if(r&&r.catch)r.catch(function(){});}catch(x){}
+    setTimeout(report,1500);
+  });});}).observe(document.documentElement,{childList:true,subtree:true});
   setTimeout(report,3000);setInterval(report,30000);
   chrome.runtime.onMessage.addListener(function(m){if(m&&m.type==='crac-tick')report();});
 })();
@@ -1578,6 +1682,643 @@ class ExclusiveHTTPServer(ThreadingHTTPServer):
         super().server_bind()
 
 
+# ---------- v2.6：自動找按鈕、通知、等使用者停手、收成紀錄、預算、時段、系統匣、備份 ----------
+_HARVEST_BTN = r"(?<!動)收成\+?\D{0,2}?\d[\d,.]*[kK萬]?/\d"
+_MENU_BTN = r"繼.?遊.?"
+
+
+def _find_words(lines, pattern):
+    """在有位置的辨識結果裡找文字，回傳 [(符合的文字, (左, 上, 右, 下))]，由上到下。"""
+    out = []
+    for ln in lines:
+        txt, owner = "", []
+        for w in ln:
+            t = _ocr_norm(w[4])
+            txt += t
+            owner += [w] * len(t)
+        for m in re.finditer(pattern, txt):
+            ws = owner[m.start():m.end()]
+            if ws:
+                out.append((m.group(0), (min(w[0] for w in ws), min(w[1] for w in ws),
+                                         max(w[0] + w[2] for w in ws), max(w[1] + w[3] for w in ws))))
+    return sorted(out, key=lambda r: r[1][1])
+
+
+def window_rect(hwnd):
+    import ctypes.wintypes as wt
+    r = wt.RECT()
+    user32.GetWindowRect(ctypes.c_void_p(hwnd), ctypes.byref(r))
+    return r.left, r.top, r.right, r.bottom
+
+
+def point_owner(x, y):
+    """螢幕上這一點最上面的視窗 (hwnd, 是不是這個程式自己的)。"""
+    import ctypes.wintypes as wt
+    user32.WindowFromPoint.restype = ctypes.c_void_p
+    user32.WindowFromPoint.argtypes = [wt.POINT]
+    user32.GetAncestor.restype = ctypes.c_void_p
+    user32.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    top = user32.WindowFromPoint(wt.POINT(int(x), int(y)))
+    root = user32.GetAncestor(top, 2) if top else None
+    pid = wt.DWORD()
+    if root:
+        user32.GetWindowThreadProcessId(ctypes.c_void_p(root), ctypes.byref(pid))
+    return root, pid.value == os.getpid()
+
+
+def locate_harvest():
+    """在遊戲畫面上找「收成」按鈕。回傳 dict：
+    state = ok（x, y＝按鈕中心）／menu（停在主選單，x, y＝「繼續遊戲」）／empty（看得到遊戲但沒找到按鈕）
+          ／covered（被別的視窗擋住）／min（縮小了）／none（沒開遊戲）"""
+    cands = [(t, h) for pri, t, h in _chromium_pages() if pri < 1]
+    if not cands:
+        return {"state": "none"}
+    vis = [h for t, h in cands if game_bar_visible(h)]
+    if not vis:
+        return {"state": "min" if all(user32.IsIconic(h) for t, h in cands) else "covered", "hwnd": cands[0][1]}
+    imgs = []
+    for h in vis:
+        img = print_window(h)
+        if img is None:
+            continue
+        l, t, _, _ = window_rect(h)
+        imgs.append((h, img, l, t))
+        hit = _find_words(_ocr_lines(img.crop((0, 0, img.width, max(60, int(img.height * 0.3))))), _HARVEST_BTN)
+        if hit:
+            x0, y0, x1, y1 = hit[0][1]
+            return {"state": "ok", "x": l + (x0 + x1) // 2, "y": t + (y0 + y1) // 2, "hwnd": h, "text": hit[0][0]}
+    for h, img, l, t in imgs:
+        hit = _find_words(_ocr_lines(img), _MENU_BTN)
+        if hit:
+            x0, y0, x1, y1 = hit[0][1]
+            return {"state": "menu", "x": l + (x0 + x1) // 2, "y": t + (y0 + y1) // 2, "hwnd": h}
+    return {"state": "empty", "hwnd": vis[0]}
+
+
+def click_through_self(x, y, restore=True):
+    """點 (x, y)；如果被這個程式自己的視窗蓋住，先把它藏起來、點完再放回來。"""
+    hidden = []
+    try:
+        for _ in range(3):
+            root, mine = point_owner(x, y)
+            if not (root and mine):
+                break
+            user32.ShowWindow(ctypes.c_void_p(root), 0)
+            hidden.append(root)
+            time.sleep(0.05)
+        click_at(x, y, restore)
+    finally:
+        for root in hidden:
+            user32.ShowWindow(ctypes.c_void_p(root), 8)  # SW_SHOWNA：放回來但不搶焦點
+
+
+def idle_seconds():
+    """滑鼠鍵盤多久沒動了。"""
+    class LII(ctypes.Structure):
+        _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+    li = LII(ctypes.sizeof(LII), 0)
+    if not user32.GetLastInputInfo(ctypes.byref(li)):
+        return 1e9
+    return ((ctypes.windll.kernel32.GetTickCount() - li.dwTime) & 0xFFFFFFFF) / 1000.0
+
+
+# ---- 讀金幣（給購買預算用） ----
+def _number_before_rate(img, box):
+    """「收成」左邊第一個綠色「+產量/時」前面的白色數字（＝金幣）的範圍，找不到回傳 None。"""
+    x0, y0, x1, y1 = box
+    h = max(8, y1 - y0)
+    cy = (y0 + y1) // 2
+    top, bot = max(0, cy - h), min(img.height, cy + h)
+    px = img.load()
+
+    def green(x):
+        for y in range(top, bot):
+            r, g, b = px[x, y]
+            if g > 120 and g - r > 45 and g - b > 15:
+                return True
+        return False
+    runs = []
+    for x in range(0, x0):
+        if green(x):
+            if runs and x - runs[-1][1] <= h:
+                runs[-1][1] = x
+            else:
+                runs.append([x, x])
+    runs = [r for r in runs if r[1] - r[0] > h * 1.5]
+    if len(runs) < 2:  # 一定要同時看到金幣和建材兩格，才確定第一格是金幣
+        return None
+    a = runs[-2][0]
+    first = last = None
+    x = a - 1
+    while x > 0 and a - x < h * 9:
+        if any(min(px[x, y]) > 190 for y in range(top + h // 3, bot - h // 3)):
+            last = last or x
+            first = x
+        elif last and first - x > h * 0.32:
+            break
+        x -= 1
+    return (max(0, first - 3), top + h // 4, last + 4, bot - h // 4) if last else None
+
+
+def _tiled_number(img, box):
+    """把同一個數字用幾種倍數、重複排成一張圖：辨識只會漏字不會多字，一次讀完再挑最完整的。"""
+    from PIL import Image, ImageOps
+    c = ImageOps.invert(ImageOps.grayscale(img.crop(box)))
+    bg, rows = c.getpixel((1, 1)), []
+    for sc in (2.5, 3, 3.5, 4, 5):
+        z = c.resize((max(1, int(c.width * sc)), max(1, int(c.height * sc))), Image.LANCZOS)
+        gap = int(z.height * 1.2)
+        strip = Image.new("L", ((z.width + gap) * 5 + gap, z.height * 3), bg)
+        for i in range(5):
+            strip.paste(z, (gap + i * (z.width + gap), z.height))
+        rows.append(strip)
+    out = Image.new("L", (max(r.width for r in rows), sum(r.height for r in rows)), bg)
+    y = 0
+    for r in rows:
+        out.paste(r, (0, y))
+        y += r.height
+    return out
+
+
+def best_number(tokens):
+    """從很多份辨識結果挑出最完整的數字：至少出現兩次、最長的那個。"""
+    from collections import Counter
+    good = Counter(t for t in tokens if re.fullmatch(r"\d[\d,]*(?:\.\d+)?[kKmM萬]?", t))
+    good = [t for t, n in good.items() if n >= 2]
+    if not good:
+        return None
+    longest = max(len(t) for t in good)
+    top = [t for t in good if len(t) == longest]
+    return top[0] if len(top) == 1 else None  # 一樣長但不同 → 不確定，寧可不用
+
+
+def number_floor(text):
+    """「333k」這種四捨五入過的數字，實際最少是多少（保守估計，買東西才不會超過）。"""
+    t = text.replace(",", "")
+    unit = {"k": 1e3, "m": 1e6, "萬": 1e4}.get(t[-1:].lower() if t[-1:] != "萬" else "萬", 1)
+    digits = t[:-1] if unit != 1 else t
+    step = unit / 10 ** (len(digits.split(".")[1]) if "." in digits else 0)
+    return float(digits) * unit - (step / 2 if unit != 1 else 0)
+
+
+def ocr_gold():
+    """用畫面辨識讀目前的金幣（保守值），讀不準就回傳 None。"""
+    for t, h in _visible_game_windows(True):
+        img = print_window(h)
+        if img is None:
+            continue
+        top = img.crop((0, 0, img.width, max(60, int(img.height * 0.3)))).convert("RGB")
+        hit = _find_words(_ocr_lines(top), r"(?<!動)收成")
+        for _, box in hit:
+            nb = _number_before_rate(top, box)
+            if not nb:
+                continue
+            toks = []
+            for ln in _ocr_lines(_tiled_number(top, nb)):
+                # 同一行的 5 份之間有大空隙 → 依空隙切開
+                cur, end = "", None
+                for w in ln:
+                    if end is not None and w[0] - end > w[3] * 0.6:
+                        toks.append(cur)
+                        cur = ""
+                    cur += w[4]
+                    end = w[0] + w[2]
+                toks.append(cur)
+            best = best_number(toks)
+            if best:
+                return number_floor(best)
+    return None
+
+
+# ---- 收成紀錄 ----
+class HarvestLog:
+    """每次收成記一行：時間、金幣、建材。存在設定檔旁邊，保留 180 天。"""
+    KEEP_DAYS = 180
+
+    def __init__(self, path=None):
+        self.path = path or os.path.join(os.path.dirname(SETTINGS_FILE), "crrank_harvest_log.jsonl")
+        self.lock = threading.Lock()
+        self.rows = []
+        old = 0
+        cut = time.time() - self.KEEP_DAYS * 86400
+        try:
+            with open(self.path, encoding="utf-8", errors="replace") as f:  # 檔案有壞掉的行就略過
+                for line in f:
+                    try:
+                        d = json.loads(line)
+                        r = (float(d["t"]), float(d["g"]), float(d["m"]))
+                    except (ValueError, KeyError, TypeError):
+                        continue
+                    if r[0] >= cut:
+                        self.rows.append(r)
+                    else:
+                        old += 1
+        except OSError:
+            pass
+        self.rows.sort()
+        if old:
+            self._rewrite()
+
+    def _rewrite(self):
+        try:
+            tmp = self.path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                for t, g, m in self.rows:
+                    f.write(json.dumps({"t": round(t), "g": g, "m": m}) + "\n")
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+    def add(self, t, g, m):
+        """同一次收成可能從畫面和擴充功能各來一次：20 秒內一樣的數量只記一次。"""
+        with self.lock:
+            if any(abs(t - r[0]) <= 20 and r[1] == g and r[2] == m for r in self.rows[-5:]):
+                return False
+            self.rows.append((t, float(g), float(m)))
+            try:
+                with open(self.path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"t": round(t), "g": g, "m": m}) + "\n")
+            except OSError:
+                pass
+            return True
+
+    def clear(self):
+        with self.lock:
+            self.rows = []
+            self._rewrite()
+
+    @staticmethod
+    def day_start(now=None, back=0):
+        lt = time.localtime(now or time.time())
+        return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday - back, 0, 0, 0, 0, 0, -1))
+
+    def total(self, since, until=None):
+        with self.lock:
+            r = [x for x in self.rows if x[0] >= since and (until is None or x[0] < until)]
+        return sum(x[1] for x in r), sum(x[2] for x in r), len(r)
+
+    def days(self, n=14, now=None):
+        """最近 n 天，每天 (月/日, 金幣, 建材, 次數)，舊的在前。"""
+        edges = [self.day_start(now, b) for b in range(n - 1, -2, -1)]
+        return [(time.strftime("%m/%d", time.localtime(a)),) + self.total(a, b) for a, b in zip(edges, edges[1:])]
+
+    def summary(self, now=None):
+        t = self.total(self.day_start(now))
+        w = self.total(self.day_start(now, 6))
+        return {"today": [round(t[0]), round(t[1]), t[2]], "week": [round(w[0]), round(w[1]), w[2]],
+                "days": [[d, round(g), round(m)] for d, g, m, _ in self.days(7, now)]}
+
+
+# ---- 通知 ----
+WEBHOOK_RE = re.compile(r"https://(?:canary\.|ptb\.)?(?:discord|discordapp)\.com/api/webhooks/\d+/[\w-]+/?")
+NTFY_RE = re.compile(r"[A-Za-z0-9_-]{6,64}")
+
+
+def _post_json(url, body, timeout=10):
+    import urllib.request
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
+                                 headers={"Content-Type": "application/json", "User-Agent": "CRRank-AutoHarvest"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.status
+
+
+class Alerts:
+    """連續出問題才通知一次；同一個問題每小時最多提醒一次；恢復後說一聲。"""
+    AFTER, REPEAT = 3, 3600
+
+    def __init__(self, s, local=None):
+        self.s = s
+        self.local = local or (lambda title, text: None)  # 電腦右下角通知
+        self.fail, self.active, self.last, self.text = 0, None, 0.0, ""
+        self.once = {}
+
+    def ok(self):
+        self.fail = 0
+        if self.active:
+            self.active, self.text = None, ""
+            self.send("恢復正常了 ✅", "又收成成功了。")
+
+    def problem(self, kind, text, now=None):
+        now = now or time.time()
+        self.fail += 1
+        if self.fail < self.AFTER:
+            return False
+        self.text = text
+        if self.active == kind and now - self.last < self.REPEAT:
+            return False
+        if self.active and self.active != kind and now - self.last < 300:  # 原因換來換去時不要一直吵
+            return False
+        self.active, self.last = kind, now
+        self.send("自動收成出問題了 ⚠️", text)
+        return True
+
+    def note(self, key, title, text, now=None):
+        """單次事件（例如預算用完）：同一種每小時最多一次。"""
+        now = now or time.time()
+        if now - self.once.get(key, -1e9) < self.REPEAT:
+            return False
+        self.once[key] = now
+        self.send(title, text)
+        return True
+
+    def send(self, title, text, wait=False):
+        if not self.s.get("alert_on", True):
+            return None
+        th = threading.Thread(target=self._send, args=(title, text), daemon=True)
+        th.start()
+        if wait:
+            th.join(25)
+            return getattr(self, "result", {})
+
+    def _send(self, title, text):
+        res = {}
+        if self.s.get("alert_local", True):
+            try:
+                self.local(title, text)
+                res["電腦通知"] = True
+            except Exception:
+                res["電腦通知"] = False
+        wh = str(self.s.get("alert_webhook") or "").strip()
+        if WEBHOOK_RE.fullmatch(wh):
+            try:
+                res["Discord"] = _post_json(wh, {"content": f"**{title}**\n{text}", "allowed_mentions": {"parse": []}}) < 300
+            except Exception:
+                res["Discord"] = False
+        tp = str(self.s.get("alert_ntfy") or "").strip()
+        if NTFY_RE.fullmatch(tp):
+            try:
+                res["手機（ntfy）"] = _post_json("https://ntfy.sh/", {"topic": tp, "title": f"CR 自動收成：{title}", "message": text}) < 300
+            except Exception:
+                res["手機（ntfy）"] = False
+        self.result = res
+
+
+# ---- 時段 ----
+def parse_hm(t):
+    """「8:00」「24:00」→ 從 0 點起算的分鐘數，格式不對回傳 None。"""
+    m = re.fullmatch(r"\s*(\d{1,2})\s*[:：]\s*(\d{2})\s*", str(t))
+    if not m:
+        return None
+    v = int(m.group(1)) * 60 + int(m.group(2))
+    return v if int(m.group(2)) < 60 and v <= 1440 else None
+
+
+def sched_wait(s, now=None):
+    """現在在收成時段內回傳 0；時段外回傳離下一次開始還有幾秒。"""
+    if not s.get("sched_on"):
+        return 0.0
+    a, b = parse_hm(s.get("sched_from", "08:00")), parse_hm(s.get("sched_to", "24:00"))
+    if a is None or b is None or a % 1440 == b % 1440:
+        return 0.0
+    lt = time.localtime(now or time.time())
+    x = lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec
+    a, b = a % 1440 * 60, b * 60
+    inside = a <= x < b if a < b else (x >= a or x < b)
+    return 0.0 if inside else float((a - x) % 86400)
+
+
+def sched_adjust(s, wait, now=None):
+    """依時段調整「多久後再收成」：休息時段暫停就等到開始；改用較長間隔就拉長，但不會睡過頭。"""
+    now = now or time.time()
+    if not s.get("sched_on"):
+        return wait
+    if s.get("sched_mode", "pause") == "pause":
+        return wait + sched_wait(s, now + wait)
+    left = sched_wait(s, now)
+    if left <= 0:
+        return wait
+    try:
+        slow = max(60.0, float(s.get("sched_slow", 60)) * 60)
+    except (TypeError, ValueError):
+        slow = 3600.0
+    return min(max(wait, slow), left)
+
+
+# ---- 購買預算 ----
+class Budget:
+    """一輪購買的預算：至少留多少金幣、這一輪最多花多少。算不出來就不買。"""
+
+    def __init__(self, s, gold):
+        self.on = bool(s.get("budget_on"))
+        self.keep = max(0.0, float(s.get("budget_keep") or 0))
+        self.max = max(0.0, float(s.get("budget_max") or 0))
+        self.gold, self.spent, self.skipped = gold, 0.0, 0
+        self.why = ""
+
+    def blocked(self):
+        """整輪都不能買的原因（沒有就是空字串）。"""
+        if not self.on or not self.keep:
+            return ""
+        if self.gold is None:
+            return "讀不到目前的金幣，為了不超過預算先不買"
+        if self.gold <= self.keep:
+            return f"金幣約 {int(self.gold):,}，不超過要保留的 {int(self.keep):,}，先不買"
+        return ""
+
+    def allow(self, price):
+        """這一下可不可以花 price；可以就記帳。price＝None 代表不知道價格。"""
+        if not self.on or price == 0:
+            return True
+        if price is None:
+            self.why = "有購買步驟沒填單價"
+        elif self.max and self.spent + price > self.max:
+            self.why = f"這一輪已花約 {int(self.spent):,}，再買會超過上限 {int(self.max):,}"
+        elif self.keep and (self.gold is None or self.gold - self.spent - price < self.keep):
+            self.why = f"再買會低於要保留的 {int(self.keep):,} 金幣"
+        else:
+            self.spent += price
+            return True
+        self.skipped += 1
+        return False
+
+
+def step_price(st):
+    """步驟的單價：沒填時，名稱有「購買」的當作不知道價格（None），其他步驟不花錢（0）。"""
+    v = st.get("price")
+    if v in (None, ""):
+        return None if st.get("type") != "scroll" and "購買" in str(st.get("name", "")) else 0.0
+    return max(0.0, float(v))
+
+
+# ---- 開機自動啟動 ----
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+RUN_NAME = "CRRankAutoHarvest"
+
+
+def autostart_get(key=RUN_KEY):
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
+            return winreg.QueryValueEx(k, RUN_NAME)[0]
+    except OSError:
+        return None
+
+
+def autostart_set(on, key=RUN_KEY, exe=None):
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as k:
+        if on:
+            winreg.SetValueEx(k, RUN_NAME, 0, winreg.REG_SZ, f'"{exe or sys.executable}" --autostart')
+        else:
+            try:
+                winreg.DeleteValue(k, RUN_NAME)
+            except OSError:
+                pass
+
+
+class SingleInstance:
+    """同時只開一個：第二次開啟時叫第一個把視窗打開，自己結束（不然會兩個一起點）。"""
+
+    def __init__(self, name="CRRankAutoHarvest"):
+        self.k = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.k.CreateMutexW.restype = self.k.CreateEventW.restype = ctypes.c_void_p
+        self.name, self.mutex = name, None
+        self.event = self.k.CreateEventW(None, False, False, name + "_show")
+
+    def acquire(self, wait=0.0):
+        end = time.time() + wait
+        while True:
+            h = self.k.CreateMutexW(None, False, self.name + "_mutex")
+            if h and ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
+                self.mutex = h
+                return True
+            if h:
+                self.k.CloseHandle(ctypes.c_void_p(h))
+            if time.time() >= end:
+                return False
+            time.sleep(0.5)
+
+    def call_first(self):
+        self.k.SetEvent(ctypes.c_void_p(self.event))
+
+    def called(self):
+        return self.k.WaitForSingleObject(ctypes.c_void_p(self.event), 0) == 0
+
+
+# ---- 系統匣（右下角圖示） ----
+def tray_image(running=False):
+    from PIL import Image, ImageDraw
+    im = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((2, 2, 61, 61), 15, fill="#1E2230")
+    d.ellipse((13, 13, 50, 50), fill="#FFC93C")
+    d.ellipse((23, 23, 40, 40), fill="#1E2230")
+    if running:
+        d.ellipse((38, 38, 62, 62), fill="#2ECC71", outline="#1E2230", width=3)
+    return im
+
+
+# ---- 設定備份 ----
+def _num(lo, hi, integer=False):
+    def f(v):
+        import math
+        if isinstance(v, bool):
+            raise ValueError
+        v = float(v)
+        if not (math.isfinite(v) and lo <= v <= hi):
+            raise ValueError
+        return int(v) if integer or v == int(v) else v
+    return f
+
+
+def _flag(v):
+    if not isinstance(v, bool):
+        raise ValueError
+    return v
+
+
+def _choice(*opts):
+    def f(v):
+        if v not in opts:
+            raise ValueError
+        return v
+    return f
+
+
+def _hm(v):
+    if parse_hm(v) is None:
+        raise ValueError
+    return str(v).strip()
+
+
+def _clean_slots(v):
+    if not isinstance(v, list) or not 1 <= len(v) <= 20:
+        raise ValueError
+    out = []
+    for i, sl in enumerate(v):
+        steps = []
+        for st in sl.get("steps", [])[:200]:
+            xy = _num(-100000, 100000, True)
+            n = {"name": str(st.get("name", "步驟"))[:60], "type": _choice("click", "scroll")(st.get("type", "click")),
+                 "x": None if st.get("x") is None else xy(st["x"]), "y": None if st.get("y") is None else xy(st["y"]),
+                 "times": _num(1, 1000, True)(st.get("times", 1)), "wait": _num(0, 3600)(st.get("wait", 1))}
+            if n["type"] == "scroll":
+                n["dir"] = _choice("down", "up")(st.get("dir", "down"))
+                n["amount"] = _num(1, 1000, True)(st.get("amount", 3))
+            if st.get("price") not in (None, ""):
+                n["price"] = _num(0, 1e9)(st["price"])
+            steps.append(n)
+        out.append({"name": str(sl.get("name", f"存檔{i + 1}"))[:30], "steps": steps})
+    while len(out) < NUM_SLOTS:
+        out.append({"name": f"存檔{len(out) + 1}", "steps": []})
+    return out
+
+
+_XY = _num(-100000, 100000, True)
+BACKUP_KEYS = {
+    "x": _XY, "y": _XY, "interval": _num(0.1, 1e6), "unit": _choice("秒", "分", "時"), "jitter": _num(0, 1e5),
+    "limit": _num(0, 1e9, True), "restore": _flag, "click_now": _flag, "auto_rate": _flag, "auto_find": _flag,
+    "rate_gold": _num(0, 1e9), "rate_mat": _num(0, 1e9),
+    "buy_mode": _choice("restock", "interval"), "buy_every": _num(0.1, 1e6), "buy_offset": _num(0, 1e5), "buy_now": _flag,
+    "buy_rotate": _flag, "buy_slot": _num(0, 19, True), "buy_slots": _clean_slots,
+    "budget_on": _flag, "budget_keep": _num(0, 1e12), "budget_max": _num(0, 1e12),
+    "idle_on": _flag, "idle_sec": _num(1, 600),
+    "sched_on": _flag, "sched_from": _hm, "sched_to": _hm, "sched_mode": _choice("pause", "slow"), "sched_slow": _num(1, 1440),
+    "alert_on": _flag, "alert_local": _flag, "tray_close": _flag, "auto_update": _flag, "remote_click": _flag,
+}
+
+
+def _webhook(v):
+    if v and not WEBHOOK_RE.fullmatch(str(v)):
+        raise ValueError
+    return str(v)
+
+
+def _ntfy(v):
+    if v and not NTFY_RE.fullmatch(str(v)):
+        raise ValueError
+    return str(v)
+
+
+PRIVATE_KEYS = {"alert_webhook": _webhook, "alert_ntfy": _ntfy}
+
+
+def backup_dump(s, private=False):
+    """匯出成 dict。遙控金鑰永遠不匯出；通知網址只有 private=True 才放。"""
+    keys = dict(BACKUP_KEYS, **(PRIVATE_KEYS if private else {}))
+    return {"app": "crrank-autoclicker", "kind": "settings", "ver": APP_VERSION, "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "settings": {k: s[k] for k in keys if k in s}}
+
+
+def backup_load(d):
+    """檢查匯入的內容，回傳 (可以用的設定, 被略過的項目)。不是這個程式的備份就丟 ValueError。"""
+    if not isinstance(d, dict) or d.get("app") != "crrank-autoclicker" or not isinstance(d.get("settings"), dict):
+        raise ValueError("不是 CR Rank 自動收成器的備份檔")
+    good, bad = {}, []
+    for k, v in d["settings"].items():
+        chk = BACKUP_KEYS.get(k) or PRIVATE_KEYS.get(k)
+        if not chk:
+            bad.append(str(k)[:40])
+            continue
+        try:
+            good[k] = chk(v)
+        except Exception:
+            bad.append(k)
+    if "buy_slots" in good and int(good.get("buy_slot", 0)) >= len(good["buy_slots"]):
+        good["buy_slot"] = 0
+    return good, bad
+
+
 def make_handler(app):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -1620,6 +2361,13 @@ def make_handler(app):
                                  "cap": num(d[k].get("cap") or (2000 if k == "gold" else 1500), 1, 1e8)}
                 if isinstance(d.get("pending"), list) and len(d["pending"]) == 2:
                     st["pending"] = (num(d["pending"][0], 0, 1e9), num(d["pending"][1], 0, 1e9))
+                if isinstance(d.get("have"), str) and re.fullmatch(r"\d[\d,]*(?:\.\d+)?[kKmM萬]?", d["have"]):
+                    st["have"] = number_floor(d["have"])
+                if isinstance(d.get("harvest"), list) and len(d["harvest"]) == 2:
+                    g, m = num(d["harvest"][0], 0, 1e9), num(d["harvest"][1], 0, 1e9)
+                    t = num(d.get("at", 0), 0, 1e14) / 1000.0
+                    now = time.time()
+                    app.on_ext_harvest(t if now - 86400 < t <= now + 60 else now, g, m)
                 if st.get("gold") or st.get("mat"):
                     st["at"], st["where"], st["src"] = time.time(), "擴充功能", "ext"
                     app.ext_state = st
@@ -1825,6 +2573,7 @@ class RemoteLink:
         self.watch_until = 0.0
         self.hq_until = 0.0
         self.last_tap = ""
+        self.stats, self.stats_at, self.stats_n = {}, 0.0, -1
         self.seen = {}
         self.stop_evt = threading.Event()
         self.kick = threading.Event()
@@ -1932,6 +2681,11 @@ class RemoteLink:
             st["rate"] = describe_state(rs) + (f" → 約 {max(1, round(sec / 60))} 分鐘後快滿" if sec else "")
         else:
             st["rate"] = "還沒讀到遊戲" if a.s.get("auto_rate") else "自動判斷已關閉"
+        st["note"] = a.note if st["running"] else ""
+        st["alert"] = a.alerts.text if a.alerts.active and st["running"] else ""
+        if time.time() - self.stats_at > 10 or self.stats_n != len(a.log.rows):
+            self.stats, self.stats_at, self.stats_n = a.log.summary(), time.time(), len(a.log.rows)
+        st["stats"] = self.stats
         return st
 
     def _on_msg(self, topic, payload):
@@ -2312,7 +3066,8 @@ def lbl(parent, text, style="Card.TLabel", **kw):
 
 
 class App:
-    def __init__(self):
+    def __init__(self, autostart=False, resume=False, single=None):
+        self.single = single
         self.s = load_settings()
         self.token = secrets.token_urlsafe(8)
         self.clicker = Clicker(self.s)
@@ -2334,6 +3089,20 @@ class App:
         self.root.minsize(int(520 * UI_K), int(520 * UI_K))
         self.clicker.on_change = lambda: self.root.after(0, self.refresh_btn)
         self.clicker.smart_fn = self.smart_wait
+        self.clicker.click_fn = self.harvest_click
+        self.clicker.post_fn = self.after_harvest
+        self.clicker.gate_fn = self.harvest_gate
+        self.clicker.retry_fn = self.harvest_retry
+        self.clicker.adjust_fn = lambda w: sched_adjust(self.s, w)
+        self.note = ""               # 為什麼現在沒在收（等你停手、休息時段…），顯示在狀態列
+        self.harvest_lock = threading.Lock()
+        self.seen_game = False       # 這次執行有沒有看過遊戲視窗
+        self.found_btn = False       # 有沒有成功找到過「收成」按鈕
+        self.last_ok_t = 0.0         # 上一次確定有收到的時間
+        self.ext_harvest = None      # 擴充功能回報的收成 (時間, 金幣, 建材)
+        self.log = HarvestLog()
+        self.tray = None
+        self.alerts = Alerts(self.s, self.local_notify)
         self.rate_lock = threading.Lock()
         self.last_click_at = 0.0
         self.ext_state = None
@@ -2344,6 +3113,9 @@ class App:
         self.rate_state, self.rate_ok, self.rate_checked, self.smart_used = None, None, 0, False
         self.buyer = BuyRunner(self.s)
         self.buyer.on_change = lambda: self.root.after(0, self.refresh_buy)
+        self.buyer.gate_fn = lambda: self.s.get("sched_mode") != "pause" or sched_wait(self.s) <= 0
+        self.buyer.gold_fn = self.read_gold
+        self.buyer.alert_fn = lambda why: self.alerts.note("budget", "自動購買先停一下 💰", why)
         self.bg = BgBrowser()
         self.server = None
         self.url = ""
@@ -2351,14 +3123,25 @@ class App:
         self.refresh_rate_lbl()
         threading.Thread(target=self.rate_watch, daemon=True).start()
         t = self.s.get("tab", 0)
-        self.show_tab(t if t in (0, 1, 2) else 0)
+        self.show_tab(t if t in (0, 1, 2, 3, 4) else 0)
         self.start_server()
         self.remote = RemoteLink(self)
         save_settings(self.s)
         self.draw_remote_qr()
         if self.s.get("remote_on", True):
             self.remote.start()
-        self.root.protocol("WM_DELETE_WINDOW", self.quit)
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.root.bind("<Unmap>", self.on_unmap)
+        self.start_tray()
+        if autostart_get() and getattr(sys, "frozen", False):  # exe 換了位置或更新過 → 更新開機啟動的路徑
+            try:
+                autostart_set(True)
+            except OSError:
+                pass
+        if autostart and self.tray:
+            self.root.withdraw()
+        if autostart or resume:
+            self.root.after(1500, lambda: self.resume_jobs(autostart))
         self.root.after(200, self.poll)
         self._keys = {VK_F8: False, VK_F9: False, VK_F10: False}
         if self.s.get("auto_update", True):
@@ -2536,19 +3319,26 @@ class App:
         bar.pack(fill="x", padx=int(12 * UI_K), pady=(0, int(12 * UI_K)))
         content = tk.Frame(self.root, bg=P["bg"])
         content.pack(fill="both", expand=True)
-        pcs, buys, phs = ScrollFrame(content), ScrollFrame(content), ScrollFrame(content)
-        self.pages = [pcs, buys, phs]
+        pcs, buys, phs, logs, sets = (ScrollFrame(content) for _ in range(5))
+        self.pages = [pcs, buys, phs, logs, sets]
         self.tab_btns = []
-        for i, name in enumerate(("🖱 電腦連點", "🛒 自動購買", "📱 手機")):
+        for i, name in enumerate(("🖱 連點", "🛒 購買", "📱 手機", "📊 紀錄", "⚙ 設定")):
             t = RoundBtn(bar, name, command=lambda k=i: self.show_tab(k), kind="tab")
             t.pack(side="left", padx=int(3 * UI_K))
             self.tab_btns.append(t)
         self.cur_tab = 0
         self.build_buy_tab(buys.inner)
+        self.build_log_tab(logs.inner)
+        self.build_set_tab(sets.inner)
         pc, ph = pcs.inner, phs.inner
 
         # ---- 點擊位置 ----
-        c = card(pc, "🎯 點擊位置", "遊戲上「收成」按鈕在螢幕上的座標。")
+        c = card(pc, "🎯 點擊位置")
+        self.vfind = tk.BooleanVar(value=self.s.get("auto_find", True))
+        ttk.Checkbutton(c, text="自動找「收成」按鈕（推薦）", variable=self.vfind,
+                        command=lambda: self.put("auto_find", bool(self.vfind.get()))).pack(anchor="w")
+        lbl(c, "每次收成前先在遊戲畫面上找按鈕，視窗移動、按鈕換位置都點得到；停在主選單會自動按「繼續遊戲」，被別的視窗擋住就先不點。"
+               "找不到時才用下面的座標。", "Muted.TLabel", wraplength=WRAP(), justify="left").pack(anchor="w", pady=(0, 6))
         r = row(c)
         self.vx = tk.IntVar(value=self.s["x"])
         self.vy = tk.IntVar(value=self.s["y"])
@@ -2558,7 +3348,7 @@ class App:
         ttk.Entry(r, textvariable=self.vy, width=8).pack(side="left", padx=6)
         r = row(c, 6)
         RoundBtn(r, text="🎯 在螢幕上選位置", style="Accent.TButton", command=self.pick).pack(side="left", fill="x", expand=True)
-        RoundBtn(r, text="測試點一下", command=self.test_click).pack(side="left", fill="x", expand=True, padx=(8, 0))
+        RoundBtn(r, text="測試收成一次", command=self.test_click).pack(side="left", fill="x", expand=True, padx=(8, 0))
         lbl(c, "或把滑鼠移到「收成」按鈕上按 F8 記錄", "Muted.TLabel").pack(anchor="w")
 
         # ---- 自動判斷產量 ----
@@ -2600,9 +3390,9 @@ class App:
         c = card(pc, "▶ 自動收成")
         self.btn = RoundBtn(c, "▶  開始自動收成  (F9)", self.toggle, kind="accent", big=True)
         self.btn.pack(fill="x")
-        self.status = lbl(c, "已停止", "Info.TLabel")
+        self.status = lbl(c, "已停止", "Info.TLabel", wraplength=WRAP(), justify="left")
         self.status.pack(anchor="w", pady=(8, 0))
-        lbl(c, "提示：這個模式會移動真的滑鼠，遊戲畫面要停在原位、不要被擋住。", "Muted.TLabel",
+        lbl(c, "提示：這個模式會移動真的滑鼠，遊戲畫面要露出來。你在用電腦時會等你停一下再點（可以在「⚙ 設定」改）。", "Muted.TLabel",
             wraplength=WRAP(), justify="left").pack(anchor="w")
         RoundBtn(c, text="🌐 開啟知識領土網站", command=lambda: webbrowser.open(GAME_URL)).pack(fill="x", pady=(8, 0))
 
@@ -2616,15 +3406,6 @@ class App:
         self.bgbtn.pack(fill="x")
         self.bglbl = lbl(c, "未開啟", "Muted.TLabel", wraplength=WRAP())
         self.bglbl.pack(anchor="w", pady=(4, 0))
-
-        # ---- 版本 ----
-        c = card(pc, "🔄 版本與更新")
-        r = row(c)
-        lbl(r, f"目前版本 v{APP_VERSION}", "Bold.TLabel").pack(side="left")
-        RoundBtn(r, text="檢查更新", command=lambda: self.check_update(manual=True)).pack(side="right")
-        self.vauto_up = tk.BooleanVar(value=self.s.get("auto_update", True))
-        ttk.Checkbutton(c, text="開啟時自動檢查更新", variable=self.vauto_up,
-                        command=lambda: (self.s.__setitem__("auto_update", self.vauto_up.get()), save_settings(self.s))).pack(anchor="w")
 
         # ---- 手機分頁：遠端遙控（任何網路） ----
         c = card(ph, "🌍 遠端遙控（不用同一個 Wi-Fi）",
@@ -2761,16 +3542,11 @@ class App:
         return r or None
 
     def smart_wait(self, after_click, evt=None):
-        """連點每次點完呼叫：等遊戲畫面更新後讀數字，回傳到快滿還有幾秒（讀不到回傳 None）。"""
+        """連點每次點完呼叫（收成結果已經由 after_harvest 讀過）：回傳到快滿還有幾秒，讀不到回傳 None。"""
         evt = evt or self.clicker.stop_evt
-        if after_click:
-            t_click = self.last_click_at = time.time()
-            if evt.wait(1.2):
-                return None
-            self.read_harvest(t_click, evt)
-            if evt.is_set():
-                return None
         st = self.read_rates(after_click=after_click)
+        if evt.is_set():
+            return None
         sec = smart_wait_seconds(st)
         ocr_mode = not st or st.get("src") in ("manual", "ocr")
         if after_click and ocr_mode and self.ocr.unconfirmed:
@@ -2785,27 +3561,160 @@ class App:
         self.smart_used = sec is not None
         return sec
 
-    def read_harvest(self, t_click, evt):
-        """點收成後讀「領取產出 +金幣、+建材」提示，給畫面辨識估算產量（擴充功能／讀網頁可用時就不讀）。"""
+    # ----- 收成：等你停手 → 找按鈕 → 點 → 確認有收到 -----
+    def harvest_gate(self, evt):
+        """休息時段：在這裡等到開始。被停止回傳 False。"""
+        while self.s.get("sched_on") and self.s.get("sched_mode", "pause") == "pause":
+            left = sched_wait(self.s)
+            if left <= 0:
+                break
+            self.note = f"🌙 休息時段，{self.s.get('sched_from')} 繼續"
+            self.clicker.next_at = time.time() + left
+            if evt.wait(min(20.0, left)):
+                self.note = ""
+                return False
+        self.note = ""
+        return True
+
+    def idle_budget(self):
+        """最多可以等多久：倉庫快滿（98%）之前；不知道產量或上次收成時間時最多等 2 分鐘。"""
         st = self.rate_state if self.rate_ok else None
-        if st and st.get("src") in ("ext", "acc") and time.time() - st.get("at", 0) < 300:
-            with self.ocr.lock:
-                self.ocr.last_t = None  # 用擴充功能／讀網頁時不追蹤；之後切回畫面辨識要重新起算
+        if not st or not self.last_ok_t:
+            return 120.0
+        left = [self.last_ok_t + st[k]["cap"] * 0.98 / st[k]["rate"] * 3600 - time.time()
+                for k in ("gold", "mat") if st.get(k) and st[k].get("rate", 0) > 0]
+        return max(0.0, min(left)) if left else 120.0
+
+    def wait_idle(self, evt):
+        """你正在用滑鼠鍵盤時先不點。被停止回傳 False。"""
+        if not self.s.get("idle_on", True):
+            return True
+        if not self.s.get("auto_rate") and self.clicker.interval_sec() < 10:
+            return True  # 故意設很短的間隔：照設定點
+        need = max(1.0, float(self.s.get("idle_sec") or 5))
+        end = time.time() + self.idle_budget()
+        while idle_seconds() < need and time.time() < end:
+            self.note = "⏳ 你正在用電腦，等你停一下再收成"
+            if evt.wait(0.5):
+                self.note = ""
+                return False
+        self.note = ""
+        return True
+
+    def harvest_click(self, evt=None):
+        """點一次收成。evt＝自動連點；None＝手動。回傳 "ok"、"stop" 或沒點成的原因。"""
+        while evt is not None and self.buyer.busy:  # 自動購買正在點 → 等它做完
+            if evt.wait(0.5):
+                return "stop"
+        if evt is not None and not self.wait_idle(evt):
+            return "stop"
+        with self.harvest_lock:
+            restore = self.s.get("restore", True)
+            if not self.s.get("auto_find", True):
+                click_at(self.s["x"], self.s["y"], restore)
+                return "ok"
+            loc = locate_harvest()
+            if loc["state"] == "menu":  # 遊戲停在主選單 → 按「繼續遊戲」
+                click_through_self(loc["x"], loc["y"], restore)
+                if (evt or threading.Event()).wait(3):
+                    return "stop"
+                loc = locate_harvest()
+            if evt is not None and evt.is_set():
+                return "stop"
+            st = loc["state"]
+            if st != "none":
+                self.seen_game = True
+            if st == "ok":
+                if (loc["x"], loc["y"]) != (self.s["x"], self.s["y"]):
+                    self.s["x"], self.s["y"] = loc["x"], loc["y"]
+                    self.root.after(0, lambda x=loc["x"], y=loc["y"]: (self.vx.set(x), self.vy.set(y)))
+                root, mine = point_owner(loc["x"], loc["y"])
+                if root != loc["hwnd"] and not mine:
+                    return "covered"
+                click_through_self(loc["x"], loc["y"], restore)
+                self.found_btn = True
+                return "ok"
+            if st == "empty" and self.found_btn:
+                return "empty"  # 剛收完時按鈕會消失、等級按鈕移到同一個位置 → 盲點會點開「玩家」視窗擋住遊戲
+            if st in ("covered", "min") or (st == "none" and self.seen_game):
+                return st
+            if st == "menu":
+                return "menu"
+            # 沒找到按鈕（辨識不到，或用的不是 Chrome／Edge）→ 點原本設定的位置
+            if st == "empty":
+                l, t, r, b = window_rect(loc["hwnd"])
+                if not (l <= self.s["x"] < r and t <= self.s["y"] < b):
+                    return "empty"
+            click_through_self(self.s["x"], self.s["y"], restore)
+            return "ok"
+
+    REASONS = {"covered": "遊戲視窗被別的視窗擋住了，點不到「收成」。", "min": "遊戲視窗縮到最小了，點不到「收成」。",
+               "none": "找不到遊戲視窗，Chrome 可能關掉了。", "menu": "遊戲停在主選單，按「繼續遊戲」沒有反應。",
+               "empty": "看得到遊戲，但找不到「收成」按鈕。",
+               "miss": "點了「收成」但沒有收到，可能有其他視窗（例如「玩家」「商店」）擋著，或網路斷線了。"}
+
+    def harvest_retry(self, why):
+        """沒點成：記一次問題（連續 3 次會通知），回傳多久後再試。"""
+        if why == "stop":
+            return 0.1
+        self.note = "⚠️ " + self.REASONS.get(why, "沒點成")
+        self.alerts.problem(why, self.REASONS.get(why, "沒點成"))
+        return min(60.0 if self.alerts.fail <= 3 else 300.0, max(1.0, self.clicker.interval_sec()))
+
+    def after_harvest(self, t_click, evt):
+        """點完收成：讀「領取產出 +金幣、+建材」→ 記錄、估算產量、確認有沒有收到。"""
+        self.last_click_at = t_click
+        if not self.s.get("auto_rate") and self.clicker.interval_sec() < 20:
+            return  # 間隔很短：不花時間讀
+        if evt.wait(1.2):
             return
-        # 不用 rate_lock：提示只會出現幾秒，不能等別的讀取（估算器有自己的鎖）
-        amounts, emptied = None, False
+        amounts, emptied, seen = None, False, False
         try:
-            amounts = ocr_harvest_toast()
-            if amounts is None and not evt.wait(1.0):
-                amounts = ocr_harvest_toast()  # 提示晚一點出來 → 再試一次
+            for i in range(2):
+                eh = self.ext_harvest
+                if eh and eh[0] >= t_click - 2:
+                    amounts = (eh[1], eh[2])
+                    break
+                amounts = ocr_harvest_toast()
+                if amounts or evt.wait(1.0):
+                    break  # 提示晚一點出來 → 再試一次
             if amounts is None:
                 p = ocr_pending()
+                seen = p is not None
                 cg, cm = self.ocr.caps()
                 emptied = bool(p) and p[0] <= cg * 0.05 and p[1] <= cm * 0.05
         except Exception:
             pass
         self.ocr.harvested(t_click, amounts, emptied)
         self.last_harvest_read = amounts
+        if amounts:
+            self.record(t_click, *amounts)
+        if amounts or emptied:
+            self.last_ok_t = t_click
+            self.note = ""
+            self.alerts.ok()
+        elif seen or self.seen_game:
+            self.alerts.problem("miss", self.REASONS["miss"])
+
+    def record(self, t, g, m):
+        if (g or m) and self.log.add(t, g, m):
+            self.root.after(0, self.refresh_log)
+
+    def on_ext_harvest(self, t, g, m):
+        """擴充功能看到一次「領取產出」（面板、手動或這個程式點的）。"""
+        self.ext_harvest = (t, g, m)
+        self.last_ok_t = max(self.last_ok_t, t)
+        self.record(t, g, m)
+
+    def read_gold(self):
+        """目前的金幣（保守值）：擴充功能回報的優先，否則畫面辨識；讀不到回傳 None。"""
+        ext = self.ext_state
+        if ext and ext.get("have") is not None and time.time() - ext["at"] < 60:
+            return ext["have"]
+        try:
+            return ocr_gold()
+        except Exception:
+            return None
 
     def rate_watch(self):
         last = last_keep = 0.0
@@ -2904,10 +3813,29 @@ class App:
     def start(self):
         if self.collect():
             self.clicker.count = 0
+            self.alerts.fail = 0
             self.clicker.start()
+            self.remember("was_running", True)
 
     def stop(self):
         self.clicker.stop()
+        self.note = ""
+        self.remember("was_running", False)
+
+    def remember(self, key, v):
+        if self.s.get(key) != v:
+            self.s[key] = v
+            save_settings(self.s)
+
+    def resume_jobs(self, autostart=False):
+        """開機自動啟動、或更新後重開：接著做關掉前正在做的事。"""
+        if autostart and self.s.get("auto_open", True) and not any(p < 1 for p, t, h in _chromium_pages()):
+            webbrowser.open(GAME_URL)
+        delay = 25000 if autostart else 500  # 剛開機：等瀏覽器和遊戲載入
+        if self.s.get("was_running"):
+            self.root.after(delay, lambda: self.clicker.running or self.start())
+        if self.s.get("was_buying"):
+            self.root.after(delay + 5000, lambda: self.buyer.running or self.toggle_buy())
 
     def toggle(self):
         self.stop() if self.clicker.running else self.start()
@@ -2926,7 +3854,11 @@ class App:
 
     def test_click(self):
         if self.collect():
-            self.root.after(300, lambda: click_at(self.s["x"], self.s["y"], self.s["restore"]))
+            def work():
+                res = self.clicker.once()
+                if res != "ok":
+                    self.root.after(0, lambda: messagebox.showinfo(APP_NAME, self.REASONS.get(res, "沒點成")))
+            threading.Thread(target=work, daemon=True).start()
 
     def pick(self):
         def done(x, y):
@@ -2966,6 +3898,358 @@ class App:
         ov.bind("<Escape>", cancel)
         ov.focus_force()
 
+    def put(self, key, v):
+        self.s[key] = v
+        save_settings(self.s)
+
+    # ----- 📊 收成紀錄 -----
+    GOLD_C, MAT_C = "#B97A00", "#2F6FDE"
+
+    def build_log_tab(self, f):
+        c = card(f, "📊 收成紀錄", "每次收成跳出的「領取產出」都會記下來。")
+        r = row(c)
+        self.stat = {}
+        for i, (k, t) in enumerate((("today", "今天"), ("week", "最近 7 天"), ("all", "全部（180 天內）"))):
+            b = RoundBox(r, PAL["soft"], None, 14, (12, 8, 12, 8))
+            b.grid(row=0, column=i, sticky="we", padx=(0 if i == 0 else 6, 0))
+            r.columnconfigure(i, weight=1, uniform="stat")
+            tk.Label(b.inner, text=t, bg=PAL["soft"], fg=PAL["muted"], font=(FONT, 9)).pack(anchor="w")
+            v = [tk.Label(b.inner, bg=PAL["soft"], fg=PAL["ink"], font=(FONT, 11, "bold")) for _ in range(2)]
+            n = tk.Label(b.inner, bg=PAL["soft"], fg=PAL["muted"], font=(FONT, 9))
+            for w in v + [n]:
+                w.pack(anchor="w")
+            self.stat[k] = v + [n]
+        c = card(f, "📈 最近 14 天")
+        self.chart = tk.Canvas(c, height=int(210 * UI_K), bg=PAL["card"], highlightthickness=0, bd=0)
+        self.chart.pack(fill="x")
+        self.chart.bind("<Configure>", lambda e: self.draw_chart())
+        self.chart.bind("<Motion>", self.chart_hover)
+        self.chart.bind("<Leave>", lambda e: self.chart_hover(None))
+        self.chart_lbl = lbl(c, "", "Muted.TLabel")
+        self.chart_lbl.pack(anchor="w")
+        c = card(f, "🕘 最近收成")
+        tv = ttk.Treeview(c, columns=("t", "g", "m"), show="headings", height=8, selectmode="none")
+        for col, t, w in (("t", "時間", 170), ("g", "金幣", 110), ("m", "建材", 110)):
+            tv.heading(col, text=t)
+            tv.column(col, width=int(w * UI_K), anchor="w" if col == "t" else "e", stretch=True)
+        tv.pack(fill="x")
+        self.log_tv = tv
+        r = row(c, (8, 0))
+        RoundBtn(r, text="📄 匯出 CSV", command=self.export_log).pack(side="left")
+        RoundBtn(r, text="🗑 清除紀錄", command=self.clear_log).pack(side="right")
+        self.refresh_log()
+
+    def refresh_log(self):
+        now = time.time()
+        for k, since in (("today", self.log.day_start(now)), ("week", self.log.day_start(now, 6)), ("all", 0)):
+            g, m, n = self.log.total(since)
+            a, b, c = self.stat[k]
+            a.config(text=f"🪙 {int(g):,}")
+            b.config(text=f"📦 {int(m):,}")
+            c.config(text=f"收成 {n} 次")
+        self.log_tv.delete(*self.log_tv.get_children())
+        for t, g, m in sorted(self.log.rows)[-50:][::-1]:
+            self.log_tv.insert("", "end", values=(time.strftime("%m/%d %H:%M:%S", time.localtime(t)), f"+{int(g):,}", f"+{int(m):,}"))
+        self.log_day = time.strftime("%Y%m%d")
+        self.draw_chart()
+
+    def draw_chart(self):
+        cv, K = self.chart, UI_K
+        cv.delete("all")
+        W, H = cv.winfo_width(), int(210 * K)
+        if W < 100:
+            return
+        days = self.log.days(14)
+        top = max([max(d[1], d[2]) for d in days] + [1])
+        if not any(d[3] for d in days):
+            cv.create_text(W / 2, H / 2, text="還沒有紀錄，收成一次就會出現", font=(FONT, 10), fill=PAL["muted"])
+            self.bars = []
+            return
+        mag = 10 ** (len(str(int(top))) - 1)
+        step = next(x * mag / 2 for x in (0.5, 1, 2, 4, 10, 20) if top / (x * mag / 2) <= 4.001)
+        ymax = step * -(-top // step)
+        L, R, T, B = int(48 * K), int(4 * K), int(28 * K), int(24 * K)
+        for i in range(int(round(ymax / step)) + 1):
+            y = H - B - (H - T - B) * i * step / ymax
+            cv.create_line(L, y, W - R, y, fill=PAL["line"])
+            v = i * step
+            cv.create_text(L - 6 * K, y, text=(f"{v / 1000:g}k" if v >= 1000 else f"{v:g}"), anchor="e", font=(FONT, 8), fill=PAL["muted"])
+        x = L
+        for name, col in (("金幣", self.GOLD_C), ("建材", self.MAT_C)):
+            cv.create_rectangle(x, 6 * K, x + 10 * K, 16 * K, fill=col, outline="")
+            t = cv.create_text(x + 15 * K, 11 * K, text=name, anchor="w", font=(FONT, 9), fill=PAL["ink"])
+            x = cv.bbox(t)[2] + 14 * K
+        slot = (W - L - R) / len(days)
+        bw = min(12 * K, (slot - 6 * K) / 2)
+        self.bars = []
+        for i, (d, g, m, n) in enumerate(days):
+            cx = L + slot * (i + 0.5)
+            self.bars.append((L + slot * i, L + slot * (i + 1), d, g, m, n))
+            for v, x0, col in ((g, cx - bw - K, self.GOLD_C), (m, cx + K, self.MAT_C)):
+                if v > 0:
+                    y = min(H - B - 2, H - B - (H - T - B) * v / ymax)
+                    r = min(4 * K, bw / 2, H - B - y)
+                    cv.create_rectangle(x0, y + r, x0 + bw, H - B, fill=col, outline="")
+                    cv.create_rectangle(x0 + r, y, x0 + bw - r, y + r + 1, fill=col, outline="")
+                    cv.create_arc(x0, y, x0 + 2 * r, y + 2 * r, start=90, extent=90, fill=col, outline="")
+                    cv.create_arc(x0 + bw - 2 * r, y, x0 + bw, y + 2 * r, start=0, extent=90, fill=col, outline="")
+            if i % 2 == len(days) % 2 - 1 or slot > 46 * K:
+                cv.create_text(cx, H - B + 11 * K, text=d, font=(FONT, 8), fill=PAL["muted"])
+        self.chart_hover(None)
+
+    def chart_hover(self, e):
+        self.chart.delete("hover")
+        if not getattr(self, "bars", None):
+            self.chart_lbl.config(text="")
+            return
+        hit = next((b for b in self.bars if e is not None and b[0] <= e.x < b[1]), None)
+        if hit:
+            self.chart.create_rectangle(hit[0], int(24 * UI_K), hit[1], int(186 * UI_K), fill=PAL["soft"], outline="", tags="hover")
+            self.chart.tag_lower("hover")
+        _, _, d, g, m, n = hit or self.bars[-1]
+        self.chart_lbl.config(text=f"{d}{'' if hit else '（今天）'}：金幣 {int(g):,}、建材 {int(m):,}，收成 {n} 次" + ("" if hit else "　把滑鼠移到長條上看每一天"))
+
+    def export_log(self):
+        path = filedialog.asksaveasfilename(title="匯出收成紀錄", defaultextension=".csv", initialfile="CR收成紀錄.csv",
+                                            filetypes=[("CSV", "*.csv")])
+        if not path:
+            return
+        with open(path, "w", encoding="utf-8-sig", newline="") as fh:
+            fh.write("時間,金幣,建材\r\n")
+            for t, g, m in sorted(self.log.rows):
+                fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(t))},{int(g)},{int(m)}\r\n")
+        messagebox.showinfo(APP_NAME, f"已匯出 {len(self.log.rows)} 筆紀錄。")
+
+    def clear_log(self):
+        if self.log.rows and messagebox.askyesno(APP_NAME, f"確定要清除全部 {len(self.log.rows)} 筆收成紀錄嗎？這個動作不能復原。"):
+            self.log.clear()
+            self.refresh_log()
+
+    # ----- ⚙ 設定 -----
+    def build_set_tab(self, f):
+        s = self.s
+
+        def flag(parent, key, text, default=True, after=None):
+            v = tk.BooleanVar(value=bool(s.get(key, default)))
+            ttk.Checkbutton(parent, text=text, variable=v,
+                            command=lambda: (self.put(key, bool(v.get())), after and after())).pack(anchor="w")
+            self.setvars[key] = v
+
+        def entry(parent, key, width, check):
+            v = tk.StringVar(value=str(s.get(key, "")))
+            e = ttk.Entry(parent, textvariable=v, width=width)
+
+            def save(_=None):
+                try:
+                    val = check(v.get().strip())
+                except (ValueError, TypeError):
+                    v.set(str(s.get(key, "")))
+                    self.set_msg.config(text="格式不對，已還原成原本的設定", fg=PAL["red_h"])
+                    return
+                if s.get(key) != val:
+                    self.put(key, val)
+                    self.set_msg.config(text="✔ 已儲存", fg=PAL["green"])
+                v.set(str(val))
+            e.bind("<Return>", save)
+            e.bind("<FocusOut>", save)
+            self.setvars[key] = v
+            return e
+        self.setvars = {}
+
+        c = card(f, "🖱 你在用電腦時先不點")
+        flag(c, "idle_on", "等滑鼠鍵盤停下來再收成")
+        r = row(c)
+        lbl(r, "停").pack(side="left")
+        entry(r, "idle_sec", 5, _num(1, 600)).pack(side="left", padx=4)
+        lbl(r, "秒才點。倉庫快滿（98%）時就不等了。").pack(side="left")
+
+        c = card(f, "🕒 收成時段")
+        flag(c, "sched_on", "只在這段時間正常收成", False)
+        r = row(c)
+        entry(r, "sched_from", 6, _hm).pack(side="left")
+        lbl(r, "到").pack(side="left", padx=6)
+        entry(r, "sched_to", 6, _hm).pack(side="left")
+        lbl(r, "（24 小時制，可以跨過半夜）", "Muted.TLabel").pack(side="left", padx=6)
+        self.vsm = tk.StringVar(value=s.get("sched_mode", "pause"))
+        ttk.Radiobutton(c, text="其他時間暫停（自動購買也暫停）", variable=self.vsm, value="pause",
+                        command=lambda: self.put("sched_mode", "pause")).pack(anchor="w")
+        r = row(c, 0)
+        ttk.Radiobutton(r, text="其他時間改成每", variable=self.vsm, value="slow",
+                        command=lambda: self.put("sched_mode", "slow")).pack(side="left")
+        entry(r, "sched_slow", 5, _num(1, 1440)).pack(side="left", padx=4)
+        lbl(r, "分鐘收一次").pack(side="left")
+
+        c = card(f, "🔔 出問題就通知", "連續3次沒收到、遊戲被擋住、縮小或瀏覽器關掉時通知；同一個問題每小時最多一次，恢復後會說一聲。")
+        flag(c, "alert_on", "開啟通知")
+        flag(c, "alert_local", "電腦右下角跳通知")
+        r = row(c)
+        lbl(r, "Discord Webhook").pack(side="left")
+        entry(r, "alert_webhook", 30, _webhook).pack(side="left", padx=6, fill="x", expand=True)
+        lbl(c, "Discord 頻道 → 編輯頻道 → 整合 → Webhook → 複製網址貼上來。手機有裝 Discord 就會收到。", "Muted.TLabel",
+            wraplength=WRAP(), justify="left").pack(anchor="w")
+        r = row(c)
+        lbl(r, "手機通知代碼（ntfy）").pack(side="left")
+        entry(r, "alert_ntfy", 20, _ntfy).pack(side="left", padx=6, fill="x", expand=True)
+        RoundBtn(r, text="產生", command=self.new_ntfy).pack(side="right")
+        lbl(c, "不用Discord也可以：手機裝免費的「ntfy」App，按＋訂閱這個代碼。通知文字會經過ntfy.sh，知道代碼的人都看得到，"
+               "所以不要告訴別人。", "Muted.TLabel", wraplength=WRAP(), justify="left").pack(anchor="w")
+        RoundBtn(c, text="📨 傳一則測試通知", command=self.test_alert).pack(fill="x", pady=(8, 0))
+
+        c = card(f, "📌 右下角與開機")
+        flag(c, "tray_close", "縮小或按 ✕ 時收到右下角，繼續執行", False)
+        lbl(c, "收起來後，點右下角的圖示打開，在圖示上按右鍵可以開始、停止或結束程式。", "Muted.TLabel",
+            wraplength=WRAP(), justify="left").pack(anchor="w")
+        self.vauto = tk.BooleanVar(value=bool(autostart_get()))
+        ttk.Checkbutton(c, text="開機時自動啟動，並接著做關掉前正在做的事", variable=self.vauto, command=self.set_autostart).pack(anchor="w", pady=(6, 0))
+        flag(c, "auto_open", "自動啟動時，沒開遊戲就順便打開知識領土")
+        RoundBtn(c, text="⬇ 現在收到右下角", command=self.hide).pack(fill="x", pady=(8, 0))
+
+        c = card(f, "💾 設定備份", "包含座標、間隔、購買步驟和存檔、預算、時段。不包含遙控連結和收成紀錄。")
+        r = row(c)
+        RoundBtn(r, text="📤 匯出設定", command=self.export_settings).pack(side="left", fill="x", expand=True)
+        RoundBtn(r, text="📥 匯入設定", command=self.import_settings).pack(side="left", fill="x", expand=True, padx=(8, 0))
+
+        c = card(f, "🔄 版本與更新")
+        r = row(c)
+        lbl(r, f"目前版本 v{APP_VERSION}", "Bold.TLabel").pack(side="left")
+        RoundBtn(r, text="檢查更新", command=lambda: self.check_update(manual=True)).pack(side="right")
+        flag(c, "auto_update", "開啟時自動檢查更新")
+        self.set_msg = tk.Label(f, text="", bg=PAL["bg"], fg=PAL["muted"], font=(FONT, 9))
+        self.set_msg.pack(anchor="w")
+
+    def set_autostart(self):
+        on = bool(self.vauto.get())
+        if on and not getattr(sys, "frozen", False):
+            messagebox.showinfo(APP_NAME, "開機自動啟動要用 exe 版才能設定。")
+            self.vauto.set(False)
+            return
+        try:
+            autostart_set(on)
+        except OSError as ex:
+            messagebox.showerror(APP_NAME, f"設定失敗：{ex}")
+        self.vauto.set(bool(autostart_get()))
+
+    def new_ntfy(self):
+        code = "crrank-" + secrets.token_hex(8)
+        self.setvars["alert_ntfy"].set(code)
+        self.put("alert_ntfy", code)
+        self.root.clipboard_clear()
+        self.root.clipboard_append(code)
+        messagebox.showinfo(APP_NAME, f"代碼已經產生並複製：\n{code}\n\n在手機的 ntfy App 按 ＋，貼上這個代碼訂閱，再按「傳一則測試通知」。")
+
+    def test_alert(self):
+        if not self.s.get("alert_on", True):
+            messagebox.showinfo(APP_NAME, "先勾選「開啟通知」。")
+            return
+
+        def work():
+            res = self.alerts.send("測試通知 ✅", "看到這則就代表通知可以用了。", wait=True) or {}
+            txt = "\n".join(f"{'✅' if ok else '❌'} {k}" for k, ok in res.items()) or "沒有可以用的通知方式"
+            self.root.after(0, lambda: messagebox.showinfo(APP_NAME, "測試結果：\n" + txt))
+        threading.Thread(target=work, daemon=True).start()
+
+    def export_settings(self):
+        self.collect()
+        self.collect_buy()
+        private = False
+        if self.s.get("alert_webhook") or self.s.get("alert_ntfy"):
+            private = messagebox.askyesno(APP_NAME, "要包含通知用的 Discord 網址和手機代碼嗎？\n\n自己換電腦用選「是」；要分享給別人請選「否」。", default="no")
+        path = filedialog.asksaveasfilename(title="匯出設定", defaultextension=".json", initialfile="CR自動收成設定.json",
+                                            filetypes=[("設定備份", "*.json")])
+        if not path:
+            return
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(backup_dump(self.s, private), fh, ensure_ascii=False, indent=2)
+        messagebox.showinfo(APP_NAME, "設定已匯出。")
+
+    def import_settings(self):
+        path = filedialog.askopenfilename(title="匯入設定", filetypes=[("設定備份", "*.json"), ("全部檔案", "*.*")])
+        if not path:
+            return
+        try:
+            if os.path.getsize(path) > 2_000_000:
+                raise ValueError("檔案太大，不是設定備份")
+            with open(path, encoding="utf-8-sig") as fh:
+                good, bad = backup_load(json.load(fh))
+        except (OSError, ValueError) as ex:
+            messagebox.showerror(APP_NAME, f"沒辦法匯入：{ex}")
+            return
+        if not messagebox.askyesno(APP_NAME, f"要匯入 {len(good)} 項設定嗎？\n會取代目前的設定和購買存檔，並停止正在執行的收成和購買。"):
+            return
+        self.stop()
+        if self.buyer.running:
+            self.toggle_buy()
+        self.s.update(good)
+        save_settings(self.s)
+        self.sync_ui()
+        messagebox.showinfo(APP_NAME, "匯入完成。" + (f"\n略過 {len(bad)} 項不認得或格式不對的：{'、'.join(bad[:6])}" if bad else "")
+                            + "\n\n如果是別台電腦的設定，購買步驟的位置可能要重新選。")
+
+    def sync_ui(self):
+        """把設定重新顯示到畫面上（匯入後用）。"""
+        s = self.s
+        for v, k in ((self.vx, "x"), (self.vy, "y"), (self.viv, "interval"), (self.vun, "unit"), (self.vjit, "jitter"),
+                     (self.vlim, "limit"), (self.vres, "restore"), (self.vnow, "click_now"), (self.vauto_rate, "auto_rate"),
+                     (self.vfind, "auto_find"), (self.vbmode, "buy_mode"), (self.vboff, "buy_offset"), (self.vbevery, "buy_every"),
+                     (self.vbnow, "buy_now"), (self.vrot, "buy_rotate"), (self.vbud, "budget_on"), (self.vkeep, "budget_keep"),
+                     (self.vmaxb, "budget_max"), (self.vsm, "sched_mode"), (self.vrclick, "remote_click")):
+            v.set(s.get(k, DEFAULTS.get(k)))
+        for k, v in self.setvars.items():
+            v.set(s.get(k, DEFAULTS.get(k, "")))
+        self.refresh_slots()
+        self.refresh_steps(0 if self.steps() else None)
+        self.refresh_rate_lbl()
+
+    # ----- 📌 右下角圖示 -----
+    def start_tray(self):
+        try:
+            import pystray
+            I = pystray.MenuItem
+
+            def ui(fn):
+                return lambda *a: self.root.after(0, fn)
+            menu = pystray.Menu(
+                I("打開", ui(self.show), default=True),
+                I(lambda i: "停止自動收成" if self.clicker.running else "開始自動收成", ui(self.toggle)),
+                I(lambda i: "停止自動購買" if self.buyer.running else "開始自動購買", ui(self.toggle_buy)),
+                pystray.Menu.SEPARATOR, I("結束程式", ui(self.quit)))
+            self.tray = pystray.Icon("crrank", tray_image(), APP_NAME, menu)
+            self.tray_on = False
+            self.tray.run_detached()
+        except Exception:
+            self.tray = None  # 沒有圖示就不會把視窗收起來
+
+    def local_notify(self, title, text):
+        if not self.tray:
+            raise RuntimeError("no tray")
+        self.tray.notify(text[:250], title[:60])
+
+    def show(self):
+        self.root.deiconify()
+        self.root.lift()
+
+    def hide(self):
+        if not self.tray:
+            messagebox.showinfo(APP_NAME, "右下角圖示沒辦法使用，先用一般的縮小。")
+            return
+        self.root.withdraw()
+        if not self.s.get("tray_told"):
+            self.put("tray_told", True)
+            try:
+                self.local_notify("還在這裡執行 🌾", "點右下角的圖示就可以打開。")
+            except Exception:
+                pass
+
+    def on_close(self):
+        if self.s.get("tray_close") and self.tray:
+            self.hide()
+        else:
+            self.quit()
+
+    def on_unmap(self, e):
+        if e.widget is self.root and self.s.get("tray_close") and self.tray and self.root.state() == "iconic":
+            self.root.after(10, self.hide)
+
     # ----- 自動購買分頁 -----
     def build_buy_tab(self, f):
         P = PAL
@@ -2985,9 +4269,9 @@ class App:
 
         # ---- 步驟 ----
         c = card(f, "📋 購買步驟", "照順序模擬點擊：打開物品 → 商店 → 分類 → 購買 → 關閉商店。")
-        cols = ("n", "name", "act", "x", "y", "times", "wait")
+        cols = ("n", "name", "act", "x", "y", "times", "wait", "price")
         tv = ttk.Treeview(c, columns=cols, show="headings", height=6, selectmode="browse")
-        for col, t, w in zip(cols, ("#", "步驟", "動作", "X", "Y", "次數", "等待秒"), (30, 150, 76, 50, 50, 42, 54)):
+        for col, t, w in zip(cols, ("#", "步驟", "動作", "X", "Y", "次數", "等待", "單價"), (28, 130, 72, 46, 46, 42, 42, 54)):
             tv.heading(col, text=t)
             tv.column(col, width=int(w * UI_K), anchor="w" if col == "name" else "center", stretch=(col == "name"))
         tv.pack(fill="x")
@@ -3031,7 +4315,14 @@ class App:
         e4.pack(side="left")
         L(r2, "格").pack(side="left", padx=(4, 0))
         RoundBtn(r2, text="套用", command=self.apply_step, kind="white").pack(side="right")
-        for w in (e1, e2, e3, e4):  # 改完自動套用＋自動存檔
+        r3 = tk.Frame(ed, bg=P["soft"])
+        r3.pack(fill="x", pady=(6, 0))
+        self.st_price = tk.StringVar()
+        L(r3, "單價").pack(side="left")
+        e5 = ttk.Entry(r3, textvariable=self.st_price, width=8)
+        e5.pack(side="left", padx=4)
+        L(r3, "金幣（「購買」步驟填商品價格，設定預算時用）").pack(side="left")
+        for w in (e1, e2, e3, e4, e5):  # 改完自動套用＋自動存檔
             w.bind("<Return>", lambda e: self.apply_step())
             w.bind("<FocusOut>", lambda e: self.apply_step(quiet=True))
         for w in (c1, c2):
@@ -3056,7 +4347,7 @@ class App:
         self.vboff = tk.StringVar(value=str(self.s.get("buy_offset", 10)))
         self.vbevery = tk.StringVar(value=str(self.s.get("buy_every", 30)))
         r = row(c)
-        ttk.Radiobutton(r, text="每次補貨後（整點、半點）過", variable=self.vbmode, value="restock").pack(side="left")
+        ttk.Radiobutton(r, text="每次補貨後（每 5 分鐘）過", variable=self.vbmode, value="restock").pack(side="left")
         ttk.Entry(r, textvariable=self.vboff, width=5).pack(side="left", padx=4)
         lbl(r, "秒").pack(side="left")
         r = row(c)
@@ -3065,6 +4356,19 @@ class App:
         lbl(r, "分鐘").pack(side="left")
         self.vbnow = tk.BooleanVar(value=self.s.get("buy_now", True))
         ttk.Checkbutton(c, text="按開始時立刻先買一次", variable=self.vbnow).pack(anchor="w", pady=(2, 8))
+        self.vbud = tk.BooleanVar(value=self.s.get("budget_on", False))
+        self.vkeep = tk.StringVar(value=str(self.s.get("budget_keep", 0)))
+        self.vmaxb = tk.StringVar(value=str(self.s.get("budget_max", 0)))
+        c = card(f, "💰 購買預算", "照每一步填的單價計算，超過就不買，後面的步驟（例如關閉商店）照做。讀不到金幣時也不買。0＝不限制。")
+        ttk.Checkbutton(c, text="開啟預算", variable=self.vbud, command=self.collect_buy).pack(anchor="w")
+        r = row(c)
+        lbl(r, "至少留").pack(side="left")
+        ttk.Entry(r, textvariable=self.vkeep, width=9).pack(side="left", padx=4)
+        lbl(r, "金幣").pack(side="left")
+        lbl(r, "每輪最多花").pack(side="left", padx=(16, 0))
+        ttk.Entry(r, textvariable=self.vmaxb, width=9).pack(side="left", padx=4)
+        lbl(r, "金幣").pack(side="left")
+        c = card(f, "▶ 自動購買")
         self.bbtn = RoundBtn(c, "▶  開始自動購買  (F10)", self.toggle_buy, kind="sky", big=True)
         self.bbtn.pack(fill="x")
         RoundBtn(c, text="立即買一次（測試）", command=self.buy_once).pack(fill="x", pady=(8, 0))
@@ -3129,7 +4433,8 @@ class App:
             x = "—" if st.get("x") is None else st["x"]
             y = "—" if st.get("y") is None else st["y"]
             self.tv.insert("", "end", iid=str(i), values=(i + 1, st["name"], step_action(st), x, y,
-                                                          st.get("times", 1), st.get("wait", 1)))
+                                                          st.get("times", 1), st.get("wait", 1),
+                                                          "？" if step_price(st) is None else (st.get("price") or "")))
         if select is not None and 0 <= select < len(self.steps()):
             self.tv.selection_set(str(select))
             self.tv.see(str(select))
@@ -3151,6 +4456,7 @@ class App:
         self.st_type.set("滾動" if st.get("type") == "scroll" else "點擊")
         self.st_dir.set("往上" if st.get("dir") == "up" else "往下")
         self.st_amount.set(str(st.get("amount", 3)))
+        self.st_price.set("" if st.get("price") in (None, "") else str(st["price"]))
 
     def apply_step(self, quiet=False):
         i = self.sel_index()
@@ -3160,14 +4466,18 @@ class App:
             times = max(1, int(float(self.st_times.get())))
             wait = max(0.1, float(self.st_wait.get()))
             amount = max(1, int(float(self.st_amount.get() or 3)))
+            price = self.st_price.get().replace(",", "").strip()
+            price = None if price == "" else max(0.0, float(price))
+            if price is not None and price == int(price):
+                price = int(price)
         except ValueError:
             if not quiet:
-                messagebox.showerror(APP_NAME, "次數、秒數、格數要是數字")
+                messagebox.showerror(APP_NAME, "次數、秒數、格數、單價要是數字")
             return
         st = self.steps()[i]
         new = dict(name=self.st_name.get().strip() or st["name"], times=times, wait=wait,
                    type="scroll" if self.st_type.get() == "滾動" else "click",
-                   dir="up" if self.st_dir.get() == "往上" else "down", amount=amount)
+                   dir="up" if self.st_dir.get() == "往上" else "down", amount=amount, price=price)
         if all(st.get(k) == v for k, v in new.items()):
             return
         st.update(new)
@@ -3247,13 +4557,22 @@ class App:
         except ValueError:
             messagebox.showerror(APP_NAME, "請輸入正確的秒數／分鐘數")
             return False
-        self.s.update(buy_mode=self.vbmode.get(), buy_offset=off, buy_every=every, buy_now=self.vbnow.get())
+        try:
+            keep, mx = float(self.vkeep.get() or 0), float(self.vmaxb.get() or 0)
+            if keep < 0 or mx < 0:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror(APP_NAME, "預算請輸入 0 以上的數字")
+            return False
+        self.s.update(buy_mode=self.vbmode.get(), buy_offset=off, buy_every=every, buy_now=self.vbnow.get(),
+                      budget_on=bool(self.vbud.get()), budget_keep=keep, budget_max=mx)
         save_settings(self.s)
         return True
 
     def toggle_buy(self):
         if self.buyer.running:
             self.buyer.stop()
+            self.remember("was_buying", False)
             return
         if not self.collect_buy():
             return
@@ -3261,10 +4580,23 @@ class App:
         if not any(st.get("x") is not None for st in pool):
             messagebox.showinfo(APP_NAME, "還沒有設定步驟位置。先按「建立購買範本」。")
             return
+        if not self.check_prices(pool):
+            return
         self.buyer.start()
+        self.remember("was_buying", True)
+
+    def check_prices(self, pool):
+        """開了預算就要知道每個「購買」步驟的單價，不然沒辦法算。"""
+        if not self.s.get("budget_on"):
+            return True
+        miss = [st["name"] for st in pool if st.get("x") is not None and step_price(st) is None]
+        if miss:
+            messagebox.showinfo(APP_NAME, "有設定預算，但這些步驟還沒填單價，會先跳過不買：\n• " + "\n• ".join(miss[:8])
+                                + "\n\n在步驟下面的「單價」填這個商品賣多少金幣就好。")
+        return len(miss) < sum(1 for st in pool if step_price(st) != 0)
 
     def buy_once(self):
-        if self.collect_buy():
+        if self.collect_buy() and self.check_prices(self.steps()):
             threading.Thread(target=self.buyer.run_once, daemon=True).start()
 
     def refresh_buy(self):
@@ -3321,7 +4653,19 @@ class App:
         nxt = st["next_in"]
         nxt_s = f"{nxt // 60} 分 {nxt % 60:02d} 秒" if nxt >= 120 else f"{nxt} 秒"
         auto = " · 🤖 自動判斷" if (self.s.get("auto_rate") and self.smart_used) else ""
-        self.status.config(text=(f"執行中 · 下次 {nxt_s}{auto}" if st["running"] else "已停止") + f" · 已點 {st['count']} 次")
+        note = self.note if st["running"] else ""
+        self.status.config(text=(note or (f"執行中 · 下次 {nxt_s}{auto}" if st["running"] else "已停止")) + f" · 已點 {st['count']} 次")
+        if self.single and self.single.called():  # 又開了一次程式 → 把這個視窗叫出來
+            self.show()
+        if self.tray and self.tray_on != (st["running"] or self.buyer.running):
+            self.tray_on = not self.tray_on
+            try:
+                self.tray.icon = tray_image(self.tray_on)
+                self.tray.update_menu()
+            except Exception:
+                pass
+        if getattr(self, "log_day", "") != time.strftime("%Y%m%d"):  # 過了半夜 → 「今天」重新算
+            self.refresh_log()
         self.bstatus.config(text=self.buyer.status())
         if hasattr(self, "remote"):
             watching = time.time() < self.remote.watch_until
@@ -3372,6 +4716,11 @@ class App:
                 pass
         if self.server:
             threading.Thread(target=self.server.shutdown, daemon=True).start()
+        if self.tray:
+            try:
+                self.tray.stop()
+            except Exception:
+                pass
         self.root.destroy()
 
     def run(self):
@@ -3387,6 +4736,13 @@ if __name__ == "__main__":
         sys.exit(0)
     if len(sys.argv) >= 3 and sys.argv[1] == "--ocr-game":  # 自我檢查：畫面辨識讀「收成 +x/y」
         with open(sys.argv[2], "w", encoding="utf-8") as _f:
-            json.dump({"pending": ocr_pending(), "toast": ocr_harvest_toast()}, _f)
+            json.dump({"pending": ocr_pending(), "toast": ocr_harvest_toast(), "find": locate_harvest(), "gold": ocr_gold()},
+                      _f, ensure_ascii=False)
         sys.exit(0)
-    App().run()
+    _auto = "--autostart" in sys.argv
+    _one = SingleInstance()
+    if not _one.acquire(10 if _auto or "--cleanup" in sys.argv else 1):  # 已經開著 → 叫它出來就好
+        if not _auto:
+            _one.call_first()
+        sys.exit(0)
+    App(autostart=_auto, resume="--resume" in sys.argv, single=_one).run()

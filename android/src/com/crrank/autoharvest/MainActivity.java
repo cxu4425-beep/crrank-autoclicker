@@ -250,7 +250,7 @@ public class MainActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setPadding(dp(12), 0, dp(12), dp(12));
-        String[] names = {"🖱 定點連點", "🛒 自動購買", "📱 手機/遙控", "🎮 內建遊戲"};
+        String[] names = {"🖱 定點連點", "🛒 自動購買", "📱 手機/遙控", "🎮 內建遊戲", "📊 紀錄", "⚙ 設定"};
         tabBtns = new Button[names.length];
         for (int i = 0; i < names.length; i++) {
             final int k = i;
@@ -268,11 +268,14 @@ public class MainActivity extends Activity {
         root.addView(hs);
 
         FrameLayout content = new FrameLayout(this);
-        tabs = new ScrollView[]{new ScrollView(this), new ScrollView(this), new ScrollView(this), new ScrollView(this)};
+        tabs = new ScrollView[names.length];
+        for (int i = 0; i < tabs.length; i++) tabs[i] = new ScrollView(this);
         tabs[0].addView(buildClickTab());
         tabs[1].addView(buildBuyTab());
         tabs[2].addView(buildPhoneTab());
         tabs[3].addView(buildGameTab());
+        tabs[4].addView(buildLogTab());
+        tabs[5].addView(buildSetTab());
         for (ScrollView s : tabs) content.addView(s, new FrameLayout.LayoutParams(-1, -1));
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
@@ -418,7 +421,8 @@ public class MainActivity extends Activity {
             }
         }).setNegativeButton("取消", null).show();
     }
-    private EditText eboff, ebevery;
+    private EditText eboff, ebevery, ekeep, emax;
+    private CheckBox cbud, cfind;
     private android.widget.RadioButton rbRestock, rbEvery;
     private CheckBox cbnow;
     private Button bgo;
@@ -499,7 +503,7 @@ public class MainActivity extends Activity {
 
         android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
         rbRestock = new android.widget.RadioButton(this);
-        rbRestock.setText("每次補貨後（整點、半點）過");
+        rbRestock.setText("每次補貨後（每 5 分鐘）過");
         rbRestock.setId(View.generateViewId());
         rbEvery = new android.widget.RadioButton(this);
         rbEvery.setText("每 N 分鐘");
@@ -514,6 +518,16 @@ public class MainActivity extends Activity {
         cbnow = new CheckBox(this);
         cbnow.setText("按開始時立刻先買一次");
         p.addView(cbnow);
+        p.addView(sep());
+        p.addView(label("💰 購買預算", 16, true));
+        p.addView(hint("照每一步填的單價計算，超過就不買，後面的步驟（例如關閉商店）照做。讀不到金幣時也不買。0＝不限制。"));
+        cbud = check("開啟預算");
+        p.addView(cbud);
+        ekeep = num(true);
+        emax = num(true);
+        p.addView(row(label("至少留  ", 15, false), ekeep, label(" 金幣", 15, false)));
+        p.addView(row(label("每輪最多花  ", 15, false), emax, label(" 金幣", 15, false)));
+        p.addView(sep());
         bgo = primary("▶  開始自動購買", C_SKY, v -> toggleBuy());
         p.addView(bgo);
         p.addView(btn("立即買一次（測試）", v -> {
@@ -558,7 +572,8 @@ public class MainActivity extends Activity {
             cp.setMargins(0, dp(3), 0, dp(3));
             String pos = s.x == null ? "（未選位置）" : "(" + s.x + ", " + s.y + ")";
             card.addView(label((i + 1) + ". " + s.name + "  " + pos + "\n" + s.action() + " × " + s.times
-                    + " 次，做完等 " + Engine.fmt(s.wait) + " 秒", 14, false));
+                    + " 次，做完等 " + Engine.fmt(s.wait) + " 秒"
+                    + (s.price != null ? "，單價 " + Engine.fmt(s.price) : ""), 14, false));
             LinearLayout r = row();
             Button pk = btn("🎯", v -> pickSteps(k, false));
             Button ed = btn("編輯", v -> editStep(k));
@@ -604,6 +619,9 @@ public class MainActivity extends Activity {
         l.addView(row(label("做完等幾秒  ", 14, false), w));
         l.addView(row(label("滾動方向  ", 14, false), dr));
         l.addView(row(label("滾動格數  ", 14, false), am));
+        EditText pr = num(true);
+        pr.setText(s.price == null ? "" : Engine.fmt(s.price));
+        l.addView(row(label("單價（金幣，預算用）  ", 14, false), pr));
         new AlertDialog.Builder(this).setTitle("編輯第 " + (k + 1) + " 步").setView(l)
                 .setPositiveButton("儲存", (d, x) -> {
                     try {
@@ -613,8 +631,10 @@ public class MainActivity extends Activity {
                         s.type = ty.getSelectedItemPosition() == 1 ? "scroll" : "click";
                         s.dir = dr.getSelectedItemPosition() == 1 ? "up" : "down";
                         s.amount = Math.max(1, (int) Double.parseDouble(am.getText().toString()));
+                        String ps = pr.getText().toString().trim();
+                        s.price = ps.isEmpty() ? null : (Double) Math.max(0, Double.parseDouble(ps));
                     } catch (Exception ex) {
-                        Toast.makeText(this, "次數和秒數要是數字", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, "次數、秒數和單價要是數字", Toast.LENGTH_SHORT).show();
                     }
                     e.saveBuy();
                     renderSteps();
@@ -656,6 +676,9 @@ public class MainActivity extends Activity {
         eboff.setText(Engine.fmt(e.buyOffset));
         ebevery.setText(Engine.fmt(e.buyEvery));
         cbnow.setChecked(e.buyNow);
+        cbud.setChecked(e.budgetOn);
+        ekeep.setText(Engine.fmt(e.budgetKeep));
+        emax.setText(Engine.fmt(e.budgetMax));
         cbrot.setChecked(e.buyRotate);
         renderSteps();
     }
@@ -665,10 +688,16 @@ public class MainActivity extends Activity {
             double off = Double.parseDouble(eboff.getText().toString().trim());
             double ev = Double.parseDouble(ebevery.getText().toString().trim());
             if (off < 0 || ev <= 0) throw new NumberFormatException();
+            String ks = ekeep.getText().toString().trim(), ms = emax.getText().toString().trim();
+            double keep = ks.isEmpty() ? 0 : Double.parseDouble(ks), max = ms.isEmpty() ? 0 : Double.parseDouble(ms);
+            e.budgetOn = cbud.isChecked();
+            e.budgetKeep = keep;
+            e.budgetMax = max;
+            e.save();
             e.buyOffset = off;
             e.buyEvery = ev;
         } catch (Exception ex) {
-            Toast.makeText(this, "請輸入正確的秒數／分鐘數", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "請輸入正確的數字（秒數、分鐘數、預算）", Toast.LENGTH_LONG).show();
             return false;
         }
         e.buyMode = rbEvery.isChecked() ? "interval" : "restock";
@@ -700,6 +729,7 @@ public class MainActivity extends Activity {
             tabBtns[i].setTextColor(i == k ? C_INK : 0xFFC9CEDC);
         }
         e.prefs().edit().putInt("tab", k).apply();
+        if (k == 4) renderLog();
     }
 
     // ---------- 分頁 1：定點連點（對應電腦版「電腦連點」） ----------
@@ -721,7 +751,14 @@ public class MainActivity extends Activity {
         p.addView(sep());
 
         p.addView(label("🎯 點擊位置", 16, true));
-        p.addView(hint("遊戲上「收成」按鈕在螢幕上的座標"));
+        cfind = check("自動找「收成」按鈕（推薦）");
+        cfind.setChecked(e.autoFind);
+        cfind.setOnCheckedChangeListener((v, on) -> {
+            e.autoFind = on;
+            e.save();
+        });
+        p.addView(cfind);
+        p.addView(hint("每次收成前先在畫面上找按鈕，按鈕換位置也點得到；停在主選單會自動按「繼續遊戲」；畫面上沒有遊戲就先不點。找不到時才用下面的座標。"));
         ex = num(false);
         ey = num(false);
         p.addView(row(label("X  ", 15, false), ex, label("     Y  ", 15, false), ey));
@@ -964,6 +1001,272 @@ public class MainActivity extends Activity {
         return p;
     }
 
+    // ---------- 分頁 5：收成紀錄 ----------
+    private static final int C_GOLD = 0xFFB97A00, C_MAT = 0xFF2F6FDE;
+    private TextView sumTxt, dayTxt, recentTxt;
+    private Chart chart;
+    private int seenRows = -1;
+
+    /** 最近 14 天的長條圖，點一下看那一天 */
+    private final class Chart extends View {
+        long[][] d = new long[14][3];
+        int sel = -1;
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+        Chart() {
+            super(MainActivity.this);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            float left = dp(40), bot = getHeight() - dp(20), top = dp(8), w = (getWidth() - left) / d.length;
+            long mx = 1;
+            for (long[] v : d) mx = Math.max(mx, Math.max(v[0], v[1]));
+            double base = Math.pow(10, Math.floor(Math.log10(mx))), step = base;
+            for (double k : new double[]{0.2, 0.5, 1, 2, 5}) if (mx / (base * k) <= 4) {
+                step = base * k;
+                break;
+            }
+            step = Math.max(1, step);
+            double hi = Math.ceil(mx / step) * step;
+            p.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 11, getResources().getDisplayMetrics()));
+            for (double y = 0; y <= hi + 0.01; y += step) {
+                float yy = (float) (bot - (bot - top) * y / hi);
+                p.setColor(C_LINE);
+                c.drawRect(left, yy, getWidth(), yy + 1, p);
+                p.setColor(C_MUTED);
+                p.setTextAlign(android.graphics.Paint.Align.RIGHT);
+                c.drawText(y >= 1000 ? Engine.fmt(y / 1000) + "k" : Engine.fmt(y), left - dp(6), yy + dp(4), p);
+            }
+            long now = System.currentTimeMillis();
+            float bw = Math.min(dp(10), (w - dp(6)) / 2);
+            for (int i = 0; i < d.length; i++) {
+                float cx = left + w * i + w / 2;
+                if (i == sel) {
+                    p.setColor(C_SOFT);
+                    c.drawRect(cx - w / 2, top, cx + w / 2, bot, p);
+                }
+                for (int k = 0; k < 2; k++) {
+                    if (d[i][k] <= 0) continue;
+                    float x0 = k == 0 ? cx - bw - dp(1) : cx + dp(1), y0 = (float) Math.min(bot - dp(2), bot - (bot - top) * d[i][k] / hi);
+                    p.setColor(k == 0 ? C_GOLD : C_MAT);
+                    float r = Math.min(dp(4), bot - y0);
+                    c.drawRoundRect(x0, y0, x0 + bw, bot, r, r, p);
+                    if (bot - y0 > r) c.drawRect(x0, bot - r, x0 + bw, bot, p);
+                }
+                if ((d.length - 1 - i) % 3 == 0) {
+                    p.setColor(C_MUTED);
+                    p.setTextAlign(i == d.length - 1 ? android.graphics.Paint.Align.RIGHT : android.graphics.Paint.Align.CENTER);
+                    c.drawText(Rules.Log.dayName(d.length - 1 - i, now), i == d.length - 1 ? getWidth() : cx, getHeight() - dp(4), p);
+                }
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(android.view.MotionEvent ev) {
+            if (ev.getAction() == android.view.MotionEvent.ACTION_UP) {
+                int i = (int) ((ev.getX() - dp(40)) / ((getWidth() - dp(40)) / d.length));
+                sel = i < 0 || i >= d.length || i == sel ? -1 : i;
+                renderLog();
+            }
+            return true;
+        }
+    }
+
+    private View buildLogTab() {
+        LinearLayout p = page();
+        p.addView(label("📊 收成紀錄", 16, true));
+        p.addView(hint("每次收成跳出的「領取產出」都會記下來，保留 180 天。"));
+        sumTxt = label("", 15, false);
+        p.addView(sumTxt);
+        p.addView(sep());
+        p.addView(label("📈 最近 14 天", 16, true));
+        TextView lg = label("", 13, false);
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder("■ 金幣　■ 建材");
+        sb.setSpan(new android.text.style.ForegroundColorSpan(C_GOLD), 0, 1, 0);
+        sb.setSpan(new android.text.style.ForegroundColorSpan(C_MAT), 5, 6, 0);
+        lg.setText(sb);
+        p.addView(lg);
+        chart = new Chart();
+        p.addView(chart, new LinearLayout.LayoutParams(-1, dp(190)));
+        dayTxt = hint("");
+        p.addView(dayTxt);
+        p.addView(sep());
+        p.addView(label("🕘 最近收成", 16, true));
+        recentTxt = label("", 14, false);
+        p.addView(recentTxt);
+        p.addView(btn("🗑 清除紀錄", v -> new AlertDialog.Builder(this).setMessage("確定要清除全部收成紀錄嗎？清掉就救不回來了。")
+                .setPositiveButton("清除", (d, w) -> {
+                    e.log.clear();
+                    renderLog();
+                }).setNegativeButton("取消", null).show()));
+        return p;
+    }
+
+    private static String sum(String name, long[] t) {
+        return name + "：金幣 " + Rules.n(t[0]) + "、建材 " + Rules.n(t[1]) + "（" + t[2] + " 次）";
+    }
+
+    private void renderLog() {
+        if (sumTxt == null) return;
+        long now = System.currentTimeMillis(), end = Rules.Log.dayStart(now, -1);
+        seenRows = e.log.rows.size();
+        sumTxt.setText(sum("今天", e.log.total(Rules.Log.dayStart(now, 0), end)) + "\n"
+                + sum("最近 7 天", e.log.total(Rules.Log.dayStart(now, 6), end)) + "\n" + sum("全部", e.log.total(0, end)));
+        chart.d = e.log.days(14, now);
+        int i = chart.sel < 0 ? 13 : chart.sel;
+        dayTxt.setText(sum(Rules.Log.dayName(13 - i, now) + (i == 13 ? "（今天）" : ""), chart.d[i]) + (chart.sel < 0 ? "\n點長條看每一天" : ""));
+        chart.setContentDescription(dayTxt.getText());
+        chart.invalidate();
+        StringBuilder sb = new StringBuilder();
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("MM/dd HH:mm", java.util.Locale.US);
+        synchronized (e.log) {
+            for (int k = e.log.rows.size() - 1, n = 0; k >= 0 && n < 20; k--, n++) {
+                long[] r = e.log.rows.get(k);
+                sb.append(n > 0 ? "\n" : "").append(f.format(new java.util.Date(r[0] * 1000))).append("　金幣 +").append(Rules.n(r[1]))
+                        .append("、建材 +").append(Rules.n(r[2]));
+            }
+        }
+        recentTxt.setText(sb.length() == 0 ? "還沒有紀錄，收成一次就會出現。" : sb.toString());
+    }
+
+    // ---------- 分頁 6：設定 ----------
+    private interface OnFlag {
+        void set(boolean on);
+    }
+
+    private CheckBox flag(String text, boolean val, OnFlag f) {
+        CheckBox k = check(text);
+        k.setChecked(val);
+        k.setOnCheckedChangeListener((v, on) -> {
+            f.set(on);
+            e.save();
+        });
+        return k;
+    }
+
+    private EditText line(String val, String hint) {
+        EditText t = num(false);
+        t.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        t.setText(val);
+        t.setHint(hint);
+        t.setSingleLine(true);
+        return t;
+    }
+
+    private View buildSetTab() {
+        LinearLayout p = page();
+        p.addView(label("🕒 收成時段", 16, true));
+        p.addView(flag("只在這段時間正常收成", e.schedOn, on -> e.schedOn = on));
+        EditText sf = line(e.schedFrom, "08:00"), st = line(e.schedTo, "24:00"), ss = num(true);
+        ss.setText(Engine.fmt(e.schedSlow));
+        p.addView(row(sf, label("  到  ", 15, false), st));
+        p.addView(flag("其他時間完全暫停（自動購買也暫停）", e.schedPause, on -> e.schedPause = on));
+        p.addView(row(label("沒勾時，其他時間每  ", 15, false), ss, label(" 分鐘收一次", 15, false)));
+        p.addView(btn("儲存時段", v -> {
+            double slow;
+            try {
+                slow = Double.parseDouble(ss.getText().toString().trim());
+            } catch (NumberFormatException ex) {
+                slow = 0;
+            }
+            if (Rules.hm(sf.getText().toString()) < 0 || Rules.hm(st.getText().toString()) < 0 || slow < 1) {
+                Toast.makeText(this, "時間請填像 08:00、24:00，分鐘數至少 1", Toast.LENGTH_LONG).show();
+                return;
+            }
+            e.schedFrom = sf.getText().toString().trim();
+            e.schedTo = st.getText().toString().trim();
+            e.schedSlow = slow;
+            e.save();
+            Toast.makeText(this, "已儲存", Toast.LENGTH_SHORT).show();
+        }));
+        p.addView(hint("24 小時制，可以跨過半夜（例如 20:00 到 02:00）。"));
+        p.addView(sep());
+
+        p.addView(label("🔔 出問題就通知", 16, true));
+        p.addView(hint("連續 3 次沒收到、畫面上沒有遊戲時通知；同一個問題每小時最多一次，恢復後會說一聲。"));
+        p.addView(flag("開啟通知", e.alertOn, on -> e.alertOn = on));
+        p.addView(flag("這支手機跳通知", e.alertLocal, on -> e.alertLocal = on));
+        EditText wh = line(e.webhook, "Discord Webhook 網址（可不填）"), nt = line(e.ntfy, "ntfy 代碼（可不填）");
+        p.addView(wh);
+        p.addView(hint("Discord 頻道 → 編輯頻道 → 整合 → Webhook → 複製網址貼上來。"));
+        p.addView(nt);
+        p.addView(hint("別支手機裝免費的「ntfy」App，訂閱同一個代碼就收得到。通知文字會經過 ntfy.sh，知道代碼的人都看得到，請用別人猜不到的代碼。"));
+        p.addView(row2(btn("儲存", v -> saveAlert(wh, nt)), btn("傳測試通知", v -> {
+            if (saveAlert(wh, nt)) e.sendAlert("測試通知", "看得到這則就代表設定好了。",
+                    r -> Toast.makeText(this, r, Toast.LENGTH_LONG).show());
+        })));
+        p.addView(sep());
+
+        p.addView(label("🔁 重新開機後", 16, true));
+        p.addView(flag("接著做關機前正在做的事", e.resume, on -> e.resume = on));
+        p.addView(hint("手機重新開機、無障礙服務重新啟動後，自動接著收成／購買。遊戲要自己打開；畫面上沒有遊戲時不會亂點。"));
+        p.addView(sep());
+
+        p.addView(label("💾 設定備份", 16, true));
+        p.addView(hint("包含座標、間隔、購買步驟和存檔、預算、時段。不包含遙控連結、通知網址和收成紀錄。換手機後座標可能要重選。"));
+        p.addView(row2(btn("匯出設定", v -> doc(Intent.ACTION_CREATE_DOCUMENT, 21)), btn("匯入設定", v -> doc(Intent.ACTION_OPEN_DOCUMENT, 22))));
+        return p;
+    }
+
+    private boolean saveAlert(EditText wh, EditText nt) {
+        String w = wh.getText().toString().trim(), n = nt.getText().toString().trim();
+        if (!w.isEmpty() && !Rules.WEBHOOK.matcher(w).matches() || !n.isEmpty() && !Rules.NTFY.matcher(n).matches()) {
+            Toast.makeText(this, "格式不對：Webhook 要是 discord.com 的網址；代碼要 6～64 個英文、數字、- 或 _", Toast.LENGTH_LONG).show();
+            return false;
+        }
+        e.webhook = w;
+        e.ntfy = n;
+        e.save();
+        Toast.makeText(this, "已儲存", Toast.LENGTH_SHORT).show();
+        return true;
+    }
+
+    private void doc(String action, int code) {
+        Intent i = new Intent(action).addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType(code == 21 ? "application/json" : "*/*");
+        if (code == 21) i.putExtra(Intent.EXTRA_TITLE, "CRRank設定備份.json");
+        try {
+            startActivityForResult(i, code);
+        } catch (Exception ex) {
+            Toast.makeText(this, "這支手機打不開檔案選擇器", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (result != RESULT_OK || data == null || data.getData() == null || (code != 21 && code != 22)) return;
+        try {
+            if (code == 21) {
+                try (java.io.OutputStream o = getContentResolver().openOutputStream(data.getData())) {
+                    o.write(e.backupDump().getBytes("UTF-8"));
+                }
+                Toast.makeText(this, "已匯出設定", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            try (java.io.InputStream in = getContentResolver().openInputStream(data.getData())) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0 && bo.size() < 2_000_000) bo.write(buf, 0, n);
+            }
+            final String json = new String(bo.toByteArray(), "UTF-8");
+            new AlertDialog.Builder(this).setMessage("匯入會蓋掉目前的設定，並停止正在執行的收成和購買。確定嗎？")
+                    .setPositiveButton("匯入", (d, w) -> {
+                        try {
+                            e.backupLoad(json);
+                            Toast.makeText(this, "匯入完成", Toast.LENGTH_SHORT).show();
+                            recreate();
+                        } catch (Exception ex) {
+                            Toast.makeText(this, "匯入失敗：" + ex.getMessage(), Toast.LENGTH_LONG).show();
+                        }
+                    }).setNegativeButton("取消", null).show();
+        } catch (Exception ex) {
+            Toast.makeText(this, "失敗：" + ex.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
     // ---------- 動作 ----------
     private void loadFields() {
         ex.setText(String.valueOf(e.x));
@@ -988,6 +1291,7 @@ public class MainActivity extends Activity {
             String ls = elim.getText().toString().trim();
             double jit = js.isEmpty() ? 0 : Double.parseDouble(js);
             int lim = ls.isEmpty() ? 0 : (int) Double.parseDouble(ls);
+            if (x != e.x || y != e.y) e.foundBtn = false;
             e.x = x;
             e.y = y;
             e.interval = iv;
@@ -1026,7 +1330,7 @@ public class MainActivity extends Activity {
 
     private void testClick() {
         if (!collect(true) || needService()) return;
-        Toast.makeText(this, "1.5 秒後在 (" + e.x + ", " + e.y + ") 點一下", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, e.autoFind ? "1.5 秒後找「收成」按鈕點一下（請先把遊戲開著）" : "1.5 秒後在 (" + e.x + ", " + e.y + ") 點一下", Toast.LENGTH_SHORT).show();
         moveTaskToBack(true);
         e.h.postDelayed(e::once, 1500);
     }
@@ -1078,7 +1382,7 @@ public class MainActivity extends Activity {
             sig.append(e.slot).append('|');
             for (Engine.Slot sl : e.slots) sig.append(sl.name).append(sl.steps.size()).append('|');
             for (Engine.Step s : e.steps) sig.append(s.name).append(s.x).append(',').append(s.y).append(s.times).append(s.wait)
-                    .append(s.type).append(s.dir).append(s.amount).append(';');
+                    .append(s.type).append(s.dir).append(s.amount).append(s.price).append(';');
             if (e.lastSaved != seenSaved) {
                 seenSaved = e.lastSaved;
                 savedTxt.setText("✔ 已自動存檔到「" + e.curSlot().name + "」 "
@@ -1089,6 +1393,7 @@ public class MainActivity extends Activity {
                 renderSteps();
             }
         }
+        if (sumTxt != null && tabs[4].getVisibility() == View.VISIBLE && e.log.rows.size() != seenRows) renderLog();
         String u = e.url();
         if (!u.equals(lastUrl)) {
             lastUrl = u;
@@ -1137,6 +1442,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         collect(false);
+        collectBuy();   // 預算等欄位離開時就存，用浮動鈕 🛒 開始也會照新的
         e.removeListener(listener);
         e.h.removeCallbacks(ticker);
         super.onPause();

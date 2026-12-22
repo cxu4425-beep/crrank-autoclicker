@@ -48,7 +48,10 @@ public class GameActivity extends Activity {
             @Override
             public void onPageFinished(WebView v, String url) {
                 // 自動放入：面板已經在了（或被使用者關掉）就不要再跳出來
-                if (url != null && url.contains("crrank.xpgs25.com")) v.evaluateJavascript("window.__cracAuto=1;" + js, null);
+                if (url != null && url.contains("crrank.xpgs25.com")) {
+                    v.evaluateJavascript("window.__cracAuto=1;" + js, null);
+                    v.evaluateJavascript(NotifyBridge.TOAST_JS, null);
+                }
             }
         });
         setContentView(w);

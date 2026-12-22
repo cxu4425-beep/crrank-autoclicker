@@ -92,10 +92,34 @@ public final class GameReader {
         return r;
     }
 
-    /** 讀目前畫面上所有視窗的文字（需要無障礙服務的「讀取視窗內容」）。 */
-    public static Rates read(android.accessibilityservice.AccessibilityService s) {
+    /** 一次掃描的結果：畫面上有沒有遊戲、「收成」「繼續遊戲」在哪、所有文字。 */
+    public static final class Scan {
+        public final List<String> texts = new ArrayList<>();
+        public android.graphics.Rect harvest, menu;
+        public boolean game;
+
+        public Rates rates() {
+            return game ? parse(texts) : null;
+        }
+
+        public double gold() {
+            return game ? Rules.gold(texts) : -1;
+        }
+
+        public double[] toast() {
+            StringBuilder sb = new StringBuilder();
+            for (String t : texts) sb.append(t);
+            return game ? Rules.parseToast(sb.toString()) : null;
+        }
+    }
+
+    private static final Pattern HARVEST_BTN = Pattern.compile("^\\s*收成\\s*\\+\\s*" + N + "\\s*/\\s*" + N + "\\s*$");
+
+    /** 掃描目前畫面上的遊戲（需要無障礙服務的「讀取視窗內容」）。找不到遊戲時 game＝false。 */
+    public static Scan scan(android.accessibilityservice.AccessibilityService s) {
         List<AccessibilityNodeInfo> roots = new ArrayList<>();
         try {
+            if (android.os.Build.VERSION.SDK_INT >= 33) s.clearCache();  // 一定要讀到最新的數字
             for (AccessibilityWindowInfo w : s.getWindows()) {
                 if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
                 AccessibilityNodeInfo n = w.getRoot();
@@ -108,26 +132,55 @@ public final class GameReader {
             if (n != null) roots.add(n);
         }
         for (AccessibilityNodeInfo root : roots) {
-            List<String> texts = new ArrayList<>();
-            ArrayDeque<AccessibilityNodeInfo> stack = new ArrayDeque<>();
-            stack.push(root);
-            int seen = 0;
-            while (!stack.isEmpty() && seen < 5000) {
-                AccessibilityNodeInfo n = stack.pop();
-                seen++;
-                add(texts, n.getText());
-                add(texts, n.getContentDescription());
-                if (android.os.Build.VERSION.SDK_INT >= 26) add(texts, n.getHintText());
-                if (android.os.Build.VERSION.SDK_INT >= 28) add(texts, n.getTooltipText());
-                for (int i = n.getChildCount() - 1; i >= 0; i--) {  // 反著推進去，取出時就是畫面順序
-                    AccessibilityNodeInfo c = n.getChild(i);
-                    if (c != null) stack.push(c);
+            Scan r = scanRoot(root, s.getPackageName());
+            if (r.game) return r;
+        }
+        return new Scan();
+    }
+
+    private static Scan scanRoot(AccessibilityNodeInfo root, String self) {
+        Scan r = new Scan();
+        boolean web = false, tool = false, title = false;
+        ArrayDeque<AccessibilityNodeInfo> stack = new ArrayDeque<>();
+        stack.push(root);
+        int seen = 0;
+        while (!stack.isEmpty() && seen < 5000) {
+            AccessibilityNodeInfo n = stack.pop();
+            seen++;
+            int from = r.texts.size();
+            add(r.texts, n.getText());
+            add(r.texts, n.getContentDescription());
+            if (android.os.Build.VERSION.SDK_INT >= 26) add(r.texts, n.getHintText());
+            if (android.os.Build.VERSION.SDK_INT >= 28) add(r.texts, n.getTooltipText());
+            boolean isWeb = n.getClassName() != null && n.getClassName().toString().endsWith("WebView");
+            web |= isWeb;
+            for (int i = from; i < r.texts.size(); i++) {
+                String t = r.texts.get(i);
+                if (isWeb) {  // 網頁標題：分得出是遊戲，還是這個工具自己的網站／遙控頁
+                    if (t.contains("自動收成器") || t.contains("遠端遙控") || t.contains("autoclicker")) tool = true;
+                    else if (t.contains("知識領土")) title = true;
+                }
+                if (r.harvest == null && HARVEST_BTN.matcher(t).matches()) r.harvest = bounds(n);
+                if (t.contains("繼續遊戲") && t.length() < 30) {
+                    android.graphics.Rect b = bounds(n);  // 取最小的那個（按鈕本身或按鈕上的字）
+                    if (b != null && (r.menu == null || b.width() * b.height() < r.menu.width() * r.menu.height())) r.menu = b;
                 }
             }
-            Rates r = parse(texts);
-            if (r != null) return r;
+            for (int i = n.getChildCount() - 1; i >= 0; i--) {  // 反著推進去，取出時就是畫面順序
+                AccessibilityNodeInfo c = n.getChild(i);
+                if (c != null) stack.push(c);
+            }
         }
-        return null;
+        boolean own = self.contentEquals(root.getPackageName() == null ? "" : root.getPackageName());
+        r.game = !tool && !(own && !web) && (title || r.harvest != null || parse(r.texts) != null);
+        return r;
+    }
+
+    private static android.graphics.Rect bounds(AccessibilityNodeInfo n) {
+        if (!n.isVisibleToUser()) return null;
+        android.graphics.Rect b = new android.graphics.Rect();
+        n.getBoundsInScreen(b);
+        return b.width() > 4 && b.height() > 4 ? b : null;
     }
 
     private static void add(List<String> out, CharSequence cs) {

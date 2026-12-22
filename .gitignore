@@ -4,6 +4,7 @@ build/
 dist/
 *.spec
 crrank_clicker_settings.json
+crrank_harvest_log.jsonl*
 crrank_手機檔案/
 
 *.apk

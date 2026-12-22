@@ -46,6 +46,27 @@ public final class Engine {
     public volatile long lastReadAt;
     public volatile boolean lastReadOk, smartUsed;
     private long lastPeriodicRead;
+    // ---------- v2.6 ----------
+    /** 自動在畫面上找「收成」按鈕（用無障礙讀畫面，不用設座標） */
+    public boolean autoFind, foundBtn;
+    public boolean alertOn, alertLocal;
+    public String webhook, ntfy;
+    public boolean schedOn, schedPause;
+    public String schedFrom, schedTo;
+    public double schedSlow;
+    public boolean budgetOn;
+    public double budgetKeep, budgetMax;
+    /** 手機重開機或服務重新啟動後，接著做之前正在做的事 */
+    public boolean resume;
+    /** 狀態補充（例如「休息時段」「⚠️ 找不到遊戲」） */
+    public volatile String note = "";
+    public final Rules.Log log;
+    public final Rules.Alerts alerts = new Rules.Alerts() {
+        @Override
+        protected void send(String title, String text) {
+            sendAlert(title, text, null);
+        }
+    };
 
     public volatile boolean running;
     public volatile int count;
@@ -56,22 +77,44 @@ public final class Engine {
     private Engine(Context c) {
         ctx = c;
         sp = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
-        x = sp.getInt("x", 0);
-        y = sp.getInt("y", 0);
-        interval = parse(sp.getString("interval", "60"), 60);
-        unit = sp.getString("unit", "秒");
-        jitter = parse(sp.getString("jitter", "0"), 0);
-        limit = sp.getInt("limit", 0);
-        clickNow = sp.getBoolean("click_now", true);
-        showBubble = sp.getBoolean("bubble", true);
-        offHarvest = sp.getBoolean("off_harvest", true);
-        autoRate = sp.getBoolean("auto_rate", true);
+        log = new Rules.Log(new java.io.File(c.getFilesDir(), "harvest_log.jsonl"), System.currentTimeMillis());
+        loadPrefs();
         String a = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
         SecureRandom r = new SecureRandom();
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < 11; i++) sb.append(a.charAt(r.nextInt(a.length())));
         token = sb.toString();
         loadBuy();
+    }
+
+    private void loadPrefs() {
+        x = sp.getInt("x", 0);
+        y = sp.getInt("y", 0);
+        interval = parse(sp.getString("interval", "60"), 60);
+        if (!(interval > 0)) interval = 60;
+        unit = "秒";
+        for (String k : UNITS) if (k.equals(sp.getString("unit", "秒"))) unit = k;
+        jitter = parse(sp.getString("jitter", "0"), 0);
+        limit = sp.getInt("limit", 0);
+        clickNow = sp.getBoolean("click_now", true);
+        showBubble = sp.getBoolean("bubble", true);
+        offHarvest = sp.getBoolean("off_harvest", true);
+        autoRate = sp.getBoolean("auto_rate", true);
+        autoFind = sp.getBoolean("auto_find", true);
+        foundBtn = sp.getBoolean("found_btn", false);
+        alertOn = sp.getBoolean("alert_on", true);
+        alertLocal = sp.getBoolean("alert_local", true);
+        webhook = sp.getString("alert_webhook", "");
+        ntfy = sp.getString("alert_ntfy", "");
+        schedOn = sp.getBoolean("sched_on", false);
+        schedPause = sp.getBoolean("sched_pause", true);
+        schedFrom = sp.getString("sched_from", "08:00");
+        schedTo = sp.getString("sched_to", "24:00");
+        schedSlow = parse(sp.getString("sched_slow", "60"), 60);
+        budgetOn = sp.getBoolean("budget_on", false);
+        budgetKeep = parse(sp.getString("budget_keep", "0"), 0);
+        budgetMax = parse(sp.getString("budget_max", "0"), 0);
+        resume = sp.getBoolean("resume", false);
     }
 
     private static double parse(String s, double d) {
@@ -86,7 +129,125 @@ public final class Engine {
         sp.edit().putInt("x", x).putInt("y", y).putString("interval", fmt(interval)).putString("unit", unit)
                 .putString("jitter", fmt(jitter)).putInt("limit", limit).putBoolean("click_now", clickNow)
                 .putBoolean("bubble", showBubble).putBoolean("off_harvest", offHarvest)
-                .putBoolean("auto_rate", autoRate).apply();
+                .putBoolean("auto_rate", autoRate).putBoolean("auto_find", autoFind).putBoolean("found_btn", foundBtn)
+                .putBoolean("alert_on", alertOn).putBoolean("alert_local", alertLocal)
+                .putString("alert_webhook", webhook).putString("alert_ntfy", ntfy)
+                .putBoolean("sched_on", schedOn).putBoolean("sched_pause", schedPause)
+                .putString("sched_from", schedFrom).putString("sched_to", schedTo).putString("sched_slow", fmt(schedSlow))
+                .putBoolean("budget_on", budgetOn).putString("budget_keep", fmt(budgetKeep)).putString("budget_max", fmt(budgetMax))
+                .putBoolean("resume", resume).apply();
+    }
+
+    private double schedWait(long now) {
+        return Rules.schedWait(schedOn, schedFrom, schedTo, now);
+    }
+
+    /** 現在是不是「暫停收成」的休息時段 */
+    public boolean resting() {
+        return schedPause && schedWait(System.currentTimeMillis()) > 0;
+    }
+
+    private double schedAdjust(double sec, long now) {
+        return Rules.schedAdjust(schedOn, schedFrom, schedTo, schedPause, schedSlow, sec, now);
+    }
+
+    // ---------- 通知 ----------
+    private static boolean post(String url, String json) {
+        try {
+            java.net.HttpURLConnection con = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            con.setConnectTimeout(10000);
+            con.setReadTimeout(10000);
+            con.setRequestMethod("POST");
+            con.setDoOutput(true);
+            con.setRequestProperty("Content-Type", "application/json");
+            con.setRequestProperty("User-Agent", "CRRank-AutoHarvest");
+            try (java.io.OutputStream o = con.getOutputStream()) {
+                o.write(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            int code = con.getResponseCode();
+            con.disconnect();
+            return code >= 200 && code < 300;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    public interface AlertResult {
+        void done(String summary);
+    }
+
+    /** 傳到手機通知、Discord、ntfy（有填的才傳）。cb 在主執行緒回報每一個有沒有成功。 */
+    public void sendAlert(final String title, final String text, final AlertResult cb) {
+        if (!alertOn && cb == null) return;
+        final boolean local = alertLocal;
+        final String wh = webhook.trim(), tp = ntfy.trim();
+        if (local) NotifyBridge.show(ctx, title, text);
+        new Thread(() -> {
+            final StringBuilder sb = new StringBuilder(local ? "這支手機：已送出\n" : "");
+            try {
+                if (Rules.WEBHOOK.matcher(wh).matches()) {
+                    org.json.JSONObject o = new org.json.JSONObject().put("content", "**" + title + "**\n" + text)
+                            .put("allowed_mentions", new org.json.JSONObject().put("parse", new org.json.JSONArray()));
+                    sb.append("Discord：").append(post(wh, o.toString()) ? "成功" : "失敗").append('\n');
+                }
+                if (Rules.NTFY.matcher(tp).matches()) {
+                    org.json.JSONObject o = new org.json.JSONObject().put("topic", tp).put("title", "CR 自動收成：" + title).put("message", text);
+                    sb.append("ntfy：").append(post("https://ntfy.sh/", o.toString()) ? "成功" : "失敗").append('\n');
+                }
+            } catch (Exception ignored) {
+            }
+            if (cb != null) h.post(() -> cb.done(sb.length() == 0 ? "沒有開啟任何通知方式" : sb.toString().trim()));
+        }).start();
+    }
+
+    /** 記一次收成（背景遊戲的網頁也會呼叫） */
+    public void record(double g, double m) {
+        if (log.add(System.currentTimeMillis(), g, m)) changed();
+    }
+
+    // ---------- 設定備份 ----------
+    private static final String BACKUP_APP = "crrank-autoharvest-android";
+    private static final String[] K_BOOL = {"click_now", "off_harvest", "auto_rate", "auto_find", "alert_on", "alert_local",
+            "sched_on", "sched_pause", "budget_on", "resume", "buy_now", "buy_rotate", "auto_update"};
+    private static final String[] K_INT = {"x", "y", "limit", "buy_slot"};
+    private static final String[] K_NUM = {"interval", "jitter", "sched_slow", "budget_keep", "budget_max", "buy_offset", "buy_every"};
+
+    /** 匯出成 JSON。遙控金鑰、通知網址不放進去。 */
+    public String backupDump() throws org.json.JSONException {
+        save();
+        saveBuy();
+        java.util.Map<String, ?> all = sp.getAll();
+        org.json.JSONObject o = new org.json.JSONObject();
+        for (String[] ks : new String[][]{K_BOOL, K_INT, K_NUM, {"unit", "sched_from", "sched_to", "buy_mode", "buy_slots"}})
+            for (String k : ks) if (all.get(k) != null) o.put(k, all.get(k));
+        return new org.json.JSONObject().put("app", BACKUP_APP).put("ver", appVersion()).put("settings", o).toString(2);
+    }
+
+    /** 匯入備份；不是這個 App 的備份就丟例外。看不懂的項目會略過。 */
+    public void backupLoad(String json) throws org.json.JSONException {
+        org.json.JSONObject d = new org.json.JSONObject(json);
+        if ("crrank-autoclicker".equals(d.optString("app")))
+            throw new org.json.JSONException("這是電腦版的備份，手機的座標不一樣，不能直接用");
+        if (!BACKUP_APP.equals(d.optString("app"))) throw new org.json.JSONException("不是 CR Rank 自動收成的備份檔");
+        org.json.JSONObject o = d.getJSONObject("settings");
+        SharedPreferences.Editor ed = sp.edit();
+        for (String k : K_BOOL) if (o.opt(k) instanceof Boolean) ed.putBoolean(k, o.getBoolean(k));
+        for (String k : K_INT) if (o.opt(k) instanceof Number) ed.putInt(k, Math.max(0, o.getInt(k)));
+        for (String k : K_NUM) {
+            double v = parse(o.optString(k, ""), -1);
+            if (v >= 0 && v < 1e12) ed.putString(k, fmt(v));
+        }
+        for (String k : new String[]{"sched_from", "sched_to"}) if (Rules.hm(o.optString(k)) >= 0) ed.putString(k, o.getString(k));
+        for (String k : UNITS) if (k.equals(o.optString("unit"))) ed.putString("unit", k);
+        String mode = o.optString("buy_mode");
+        if ("restock".equals(mode) || "interval".equals(mode)) ed.putString("buy_mode", mode);
+        if (o.has("buy_slots")) ed.putString("buy_slots", new org.json.JSONArray(o.getString("buy_slots")).toString());
+        stop();
+        buyStop();
+        ed.apply();
+        loadPrefs();
+        loadBuy();
+        changed();
     }
 
     public SharedPreferences prefs() {
@@ -136,7 +297,25 @@ public final class Engine {
     public void start() {
         if (running) return;
         count = 0;
+        note = "";
+        alerts.reset();
+        sp.edit().putBoolean("was_running", true).apply();
         begin();
+    }
+
+    /** 服務重新啟動（例如手機重開機）後，接著做之前正在做的事 */
+    public void resumeJobs() {
+        if (!resume) return;
+        if (sp.getBoolean("was_running", false)) start();
+        if (sp.getBoolean("was_buying", false)) buyStart();
+    }
+
+    /** 服務被關掉：停下來，但記得剛剛在做什麼 */
+    public void halt() {
+        boolean r = sp.getBoolean("was_running", false), b = sp.getBoolean("was_buying", false);
+        stop();
+        buyStop();
+        sp.edit().putBoolean("was_running", r).putBoolean("was_buying", b).apply();
     }
 
     private void begin() {
@@ -150,6 +329,11 @@ public final class Engine {
 
     public void stop() {
         running = false;
+        harvestGen++;
+        harvesting = false;
+        note = "";
+        alerts.reset();
+        sp.edit().putBoolean("was_running", false).apply();
         changed();
     }
 
@@ -178,24 +362,28 @@ public final class Engine {
             if (!running && !buyRunning) return;
             long now = System.currentTimeMillis();
             boolean usable = screenUsable(ctx);
-            boolean due = running && now >= nextAt;
+            boolean due = running && !harvesting && !buyBusy && now >= nextAt;
             waitingScreen = (due || (buyRunning && !buyBusy && now >= buyNextAt)) && !usable;
-            if (due && usable) {
-                tap();
-                done++;
-                if (limit > 0 && done >= limit) running = false;
-                else {
-                    nextAt = now + (long) (waitSec() * 1000);
-                    if (autoRate) h.postDelayed(() -> readGame(true), 2500);  // 等遊戲畫面更新再讀
-                }
+            double rest = schedPause ? schedWait(now) : 0;
+            if (due && rest > 0) {   // 休息時段：等到開始再收
+                nextAt = now + (long) (rest * 1000);
+                note = "😴 休息時段，" + schedFrom + " 開始";
                 changed();
-            } else if (running && autoRate && usable && now - lastPeriodicRead > 60000) {
+            } else if (due && usable) {
+                harvest(true);
+                changed();
+            } else if (running && !harvesting && autoRate && usable && rest <= 0 && alerts.fail == 0 && now - lastPeriodicRead > 60000) {
                 lastPeriodicRead = now;
                 readGame(false);
             }
-            if (buyRunning && !buyBusy && buyNextAt > 0 && now >= buyNextAt && usable) {
-                buyNextAt = 0;
-                runSequence(() -> buySchedule());
+            if (buyRunning && !buyBusy && !harvesting && buyNextAt > 0 && now >= buyNextAt) {
+                if (rest > 0) {
+                    buyNextAt = now + (long) (rest * 1000) + 5000;
+                    changed();
+                } else if (usable) {
+                    buyNextAt = 0;
+                    runSequence(() -> buySchedule());
+                }
             }
             h.postDelayed(this, 1000);
         }
@@ -215,7 +403,7 @@ public final class Engine {
         if (s == null) return;
         GameReader.Rates r = null;
         try {
-            r = GameReader.read(s);
+            r = GameReader.scan(s).rates();
         } catch (Exception ignored) {
         }
         lastReadAt = System.currentTimeMillis();
@@ -225,7 +413,7 @@ public final class Engine {
             double sec = r.smartSec();
             if (running && sec > 0 && (afterTap || r.hasPending)) {
                 if (jitter > 0) sec += (rnd.nextDouble() * 2 - 1) * jitter;
-                nextAt = lastReadAt + (long) (Math.max(30, sec) * 1000);
+                nextAt = lastReadAt + (long) (schedAdjust(Math.max(30, sec), lastReadAt) * 1000);
                 smartUsed = true;
             }
         }
@@ -251,16 +439,117 @@ public final class Engine {
     }
 
     public void once() {
-        tap();
+        harvest(false);
         changed();
     }
 
-    private void tap() {
-        ClickService s = ClickService.inst;
-        if (s != null) {
-            s.tap(x, y);
-            count++;
+    // ---------- 收成一次：找按鈕 → 點 → 確認有沒有收到 ----------
+    private volatile boolean harvesting;
+    private int harvestGen;
+
+    public static String reason(String why) {
+        switch (why) {
+            case "menu": return "遊戲停在主選單，按「繼續遊戲」沒有反應。";
+            case "none": return "手機畫面上沒有遊戲，點不到「收成」。";
+            case "empty": return "看得到遊戲，但找不到「收成」按鈕。";
+            case "miss": return "點了「收成」但沒有收到，可能有其他視窗（例如「玩家」「商店」）擋著，或網路斷線了。";
+            default: return "沒點成。";
         }
+    }
+
+    /** auto＝排程觸發（會排下一次、記問題）；false＝手動點一次。 */
+    private void harvest(boolean auto) {
+        if (harvesting || ClickService.inst == null) return;
+        harvesting = true;
+        findAndTap(auto, ++harvestGen, false);
+    }
+
+    private GameReader.Scan scan() {
+        ClickService s = ClickService.inst;
+        try {
+            if (s != null) return GameReader.scan(s);
+        } catch (Exception ignored) {
+        }
+        return new GameReader.Scan();
+    }
+
+    private void findAndTap(final boolean auto, final int gen, boolean menuDone) {
+        ClickService s = ClickService.inst;
+        if (gen != harvestGen || s == null) {
+            if (gen == harvestGen) harvesting = false;
+            return;
+        }
+        GameReader.Scan g = autoFind ? scan() : new GameReader.Scan();
+        if (g.harvest != null) {
+            int nx = g.harvest.centerX(), ny = g.harvest.centerY();
+            if (!foundBtn || nx != x || ny != y) {
+                x = nx;
+                y = ny;
+                foundBtn = true;
+                save();
+            }
+            final double[] before = pending(g);
+            s.tap(x, y);
+            h.postDelayed(() -> confirm(auto, gen, before, 0), 900);
+        } else if (g.menu != null && !menuDone) {   // 停在主選單 → 先按「繼續遊戲」
+            s.tap(g.menu.centerX(), g.menu.centerY());
+            h.postDelayed(() -> findAndTap(auto, gen, true), 5000);
+        } else if (g.menu != null) finish(auto, "menu", null);
+        else if (g.game) finish(auto, "empty", null);
+        else if (autoFind && foundBtn) finish(auto, "none", null);  // 找到過按鈕：看不到遊戲就不亂點
+        else {   // 沒開自動找，或這支手機讀不到畫面文字 → 照座標點
+            s.tap(x, y);
+            finish(auto, "blind", null);
+        }
+    }
+
+    private static double[] pending(GameReader.Scan g) {
+        GameReader.Rates r = g.rates();
+        return r != null && r.hasPending ? new double[]{r.pendGold, r.pendMat} : null;
+    }
+
+    /** 點完後看「領取產出」提示；沒看到就看「收成 +x/y」有沒有變小。 */
+    private void confirm(final boolean auto, final int gen, final double[] before, final int k) {
+        if (gen != harvestGen) return;
+        GameReader.Scan g = scan();
+        double[] got = g.toast();
+        if (got != null) {
+            finish(auto, "ok", got);
+            return;
+        }
+        if (k < 3) {
+            h.postDelayed(() -> confirm(auto, gen, before, k + 1), 700);
+            return;
+        }
+        double[] now = pending(g);
+        if (g.game && now != null && before != null && before[0] + before[1] > 20 && now[0] + now[1] > (before[0] + before[1]) * 0.5)
+            finish(auto, "miss", null);
+        else finish(auto, "ok", before);
+    }
+
+    private void finish(boolean auto, String result, double[] got) {
+        harvesting = false;
+        long now = System.currentTimeMillis();
+        boolean ok = "ok".equals(result) || "blind".equals(result);
+        if (ok) count++;
+        if (got != null && got[0] + got[1] > 0) log.add(now, got[0], got[1]);
+        if (!auto) note = ok ? "" : "⚠️ " + reason(result);
+        else if (!running) note = "";
+        else if (ok) {
+            note = "";
+            alerts.ok();
+            done++;
+            if (limit > 0 && done >= limit) stop();
+            else {
+                nextAt = now + (long) (schedAdjust(waitSec(), now) * 1000);
+                if (autoRate) h.postDelayed(() -> readGame(true), 1500);  // 等遊戲畫面更新再讀
+            }
+        } else {
+            note = "⚠️ " + reason(result);
+            alerts.problem(result, reason(result), now);
+            nextAt = now + (long) (Math.min(alerts.fail <= 3 ? 60 : 300, Math.max(1, intervalSec())) * 1000);
+        }
+        changed();
     }
 
     /** 遙控改間隔：執行中就以新間隔重新開始（不歸零次數） */
@@ -286,12 +575,12 @@ public final class Engine {
     public String statusText() {
         int n = nextIn();
         String nx = n >= 120 ? (n / 60) + " 分 " + (n % 60) + " 秒" : n + " 秒";
-        String s = running ? (waitingScreen ? "執行中 · 等螢幕解鎖後補點" : "執行中 · 下次 " + nx + (autoRate && smartUsed ? " · 🤖 自動判斷" : "")) : "已停止";
+        String s = running ? (waitingScreen ? "執行中 · 等螢幕解鎖後補點" : !note.isEmpty() ? "執行中 · " + note + "（" + nx + "後再試）" : "執行中 · 下次 " + nx + (autoRate && smartUsed ? " · 🤖 自動判斷" : "")) : "已停止";
         return s + " · 已點 " + count + " 次";
     }
 
     // ---------- 自動購買（照順序點擊步驟，和電腦版 BuyRunner 相同） ----------
-    public static final long RESTOCK_MS = 30 * 60 * 1000L;
+    public static final long RESTOCK_MS = 5 * 60 * 1000L;   // 遊戲現在每 5 分鐘補貨
     public static final Object[][] BUY_TEMPLATE = {
             {"打開「物品」", 1, 1.2}, {"點「商店」分頁", 1, 1.0}, {"點商品分類（道具／地形）", 1, 1.0},
             {"點商品的「購買」", 3, 1.0}, {"關閉商店 ×", 1, 0.5}};
@@ -304,6 +593,7 @@ public final class Engine {
         public String type = "click"; // click / scroll
         public String dir = "down";   // 滾動方向 down / up
         public int amount = 3;        // 滾動格數
+        public Double price;          // 單價（購買預算用），null＝沒填
 
         public boolean isScroll() {
             return "scroll".equals(type);
@@ -384,6 +674,8 @@ public final class Engine {
             s.type = o.optString("type", "click");
             s.dir = o.optString("dir", "down");
             s.amount = Math.max(1, o.optInt("amount", 3));
+            double pr = o.optDouble("price", -1);
+            s.price = pr >= 0 ? (Double) pr : null;
             out.add(s);
         }
     }
@@ -415,6 +707,7 @@ public final class Engine {
                     o.put("type", s.type);
                     o.put("dir", s.dir);
                     o.put("amount", s.amount);
+                    if (s.price != null) o.put("price", s.price.doubleValue());
                     a.put(o);
                 }
                 org.json.JSONObject so = new org.json.JSONObject();
@@ -468,6 +761,7 @@ public final class Engine {
         if (buyRunning) return true;
         if (!hasBuySteps()) return false;
         buyRunning = true;
+        sp.edit().putBoolean("was_buying", true).apply();
         buyNextAt = buyNow ? 1 : buyNextTime();   // 1 = 馬上（由看門狗執行）
         ensureWatch();
         changed();
@@ -476,6 +770,7 @@ public final class Engine {
 
     public void buyStop() {
         buyRunning = false;
+        sp.edit().putBoolean("was_buying", false).apply();
         if (buyBusy) {
             seqGen++;
             buyBusy = false;
@@ -517,6 +812,14 @@ public final class Engine {
             if (done != null) done.run();
             return;
         }
+        final Rules.Budget bud = new Rules.Budget(budgetOn, budgetKeep, budgetMax, budgetOn && budgetKeep > 0 ? scan().gold() : -1);
+        final String blocked = bud.blocked();
+        if (!blocked.isEmpty()) {
+            buyLog = new java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date()) + " " + blocked;
+            changed();
+            if (done != null) done.run();
+            return;
+        }
         buyBusy = true;
         final int gen = ++seqGen;
         changed();
@@ -530,7 +833,8 @@ public final class Engine {
                     buyBusy = false;
                     buyRuns++;
                     buyLog = new java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date())
-                            + " 已執行 " + android.text.TextUtils.join("→", doneNames);
+                            + " 已執行 " + android.text.TextUtils.join("→", doneNames)
+                            + (bud.spent > 0 ? "（最多花 " + Rules.n(bud.spent) + " 金幣）" : "") + (bud.why.isEmpty() ? "" : " · " + bud.why);
                     changed();
                     if (done != null) done.run();
                     return;
@@ -541,6 +845,12 @@ public final class Engine {
                     changed();
                 }
                 ClickService cs = ClickService.inst;
+                if (!bud.allow(Rules.price(s.price, s.isScroll(), s.name))) {   // 超過預算：這一步不點，後面照做
+                    si++;
+                    ti = 0;
+                    h.post(this);
+                    return;
+                }
                 if (cs != null) {
                     if (s.isScroll()) cs.scroll(s.x, s.y, !"up".equals(s.dir), s.amount);
                     else cs.tap(s.x, s.y);
@@ -563,7 +873,7 @@ public final class Engine {
         if (!buyRunning) return "已停止" + (buyLog.isEmpty() ? "" : " · " + buyLog);
         long s = Math.max(0, (buyNextAt - System.currentTimeMillis()) / 1000);
         String at = new java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date(buyNextAt));
-        return "執行中 · 下次 " + at + "（" + (s / 60) + ":" + String.format(Locale.US, "%02d", s % 60) + " 後）· 已買 " + buyRuns + " 輪";
+        return "執行中 · 下次 " + at + "（" + (s / 60) + ":" + String.format(Locale.US, "%02d", s % 60) + " 後）· 已買 " + buyRuns + " 輪" + (buyLog.isEmpty() ? "" : "\n" + buyLog);
     }
 
     // ---------- 區網伺服器 ----------

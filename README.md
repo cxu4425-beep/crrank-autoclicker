@@ -8,6 +8,7 @@
 
 ## 電腦連點
 
+- **自動找「收成」按鈕**（v2.6，預設開）：每次收成前先在畫面上找按鈕，不用設座標；找不到時才用下面的位置。
 - **選位置**：按「🎯 在螢幕上選位置」再點按鈕，或把滑鼠移到按鈕上按 **F8**；也可直接輸入 X / Y。
 - **間隔**：秒 / 分 / 時，可加隨機誤差與次數上限。
 - **開始 / 停止**：按鈕或 **F9**（全域熱鍵）。
@@ -34,7 +35,7 @@
 1. 按「📋 建立購買範本」，先在瀏覽器把「物品 → 商店」打開到要買的商品那一頁。
 2. 按「🎯 依序選全部」，照提示把每一步點在對應的按鈕上（電腦版也可以選中步驟後把滑鼠移過去按 **F8**）。
 3. 要買多樣商品就「➕ 新增步驟」多加幾個「購買」；每步可設點幾次、點完等幾秒。
-4. 選「每次補貨後（整點、半點）過 N 秒」或「每 N 分鐘」，按「開始自動購買」（電腦版 **F10**、Android 浮動鈕 🛒）。
+4. 選「每次補貨後（每 5 分鐘）過 N 秒」或「每 N 分鐘」，按「開始自動購買」（電腦版 **F10**、Android 浮動鈕 🛒）。
 
 開始前「物品」視窗要先關著，遊戲畫面要停在原位、不被擋住。
 
@@ -73,6 +74,20 @@
 - **自動領取**：面板「⚙️ 領取與提醒」勾「自動領取任務／成就／補給」，每 N 分鐘打開任務視窗，按所有可以按的「領取」（包括 Discord 每日補給），不會按「跳過」。
 - **能量提醒**：能量達到設定的百分比時通知你。電腦用瀏覽器通知，Android App 用系統通知；也可以填 Discord Webhook，通知會發到你的頻道（iPhone 建議用這個）。
 - **自動更新**：電腦版開啟時檢查 GitHub 有沒有新版，按「是」會自己下載並更新重開；Android 會提示下載新的 APK。
+
+## 🆕 v2.6
+
+- **自動找「收成」按鈕**：電腦用 Windows 內建畫面辨識、Android 用無障礙服務讀畫面。視窗移動、按鈕換位置都點得到；停在主選單會按「繼續遊戲」；被擋住或找不到就先不點。
+- **出問題就通知**：連續 3 次沒收到、遊戲被擋住／縮小／關掉時通知（電腦右下角、Discord Webhook、[ntfy](https://ntfy.sh)）。同一個問題每小時最多一次。ntfy 的通知文字會經過 ntfy.sh，知道代碼的人都看得到。
+- **使用者在用電腦時先不點**（電腦版）：等滑鼠鍵盤停下來再收，倉庫 98% 滿時就不等。
+- **收成紀錄**：今天／7 天／180 天內的總量、14 天長條圖、匯出 CSV（電腦版）。紀錄存在設定檔旁邊的 `crrank_harvest_log.jsonl`；遙控頁面也看得到。
+- **購買預算**：至少留多少金幣、每輪最多花多少。座標購買要在步驟填單價；面板會自己讀價格。
+- **右下角與開機**（電腦版）：縮小或按 ✕ 收到右下角、開機自動啟動並接著做，預設都關著。Android 可以在重新開機後接著做。
+- **時段排程**：其他時間暫停，或改成較長的間隔。
+- **設定備份**：匯出／匯入 JSON（不含遙控金鑰）。
+- **跟上遊戲改版**：新標題「知識領土 · CR World」、主選單、商店每 5 分鐘補貨、商品名稱、能量小數。
+- 有裝擴充功能的話，更新後要到 `chrome://extensions` 按「重新載入」。
+- Android 版的新功能只通過編譯和規則測試，還沒有在實際手機上測過。
 
 ## 🎯 沒裝擴充功能也很準的自動判斷（v2.5）
 
@@ -139,8 +154,8 @@ powershell -ExecutionPolicy Bypass -File android/build.ps1
 ## 自行建置
 
 ```bash
-pip install pyinstaller qrcode
-python -m PyInstaller --onefile --noconsole --name "CRRank自動收成器" --hidden-import qrcode crrank_clicker.py
+pip install pyinstaller qrcode pillow comtypes cryptography pystray
+python -m PyInstaller --onefile --noconsole --name "CRRank自動收成器" --hidden-import qrcode --hidden-import comtypes --hidden-import comtypes.automation --hidden-import pystray._win32 crrank_clicker.py
 ```
 
 ## 注意

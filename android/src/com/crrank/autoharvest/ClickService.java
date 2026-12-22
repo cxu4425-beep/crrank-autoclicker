@@ -56,6 +56,7 @@ public class ClickService extends AccessibilityService {
         f.addAction(Intent.ACTION_USER_PRESENT);
         registerReceiver(screenRx, f);
         e.changed();
+        h.postDelayed(e::resumeJobs, 3000);
     }
 
     // ---------- 息屏也收成 ----------
@@ -111,8 +112,7 @@ public class ClickService extends AccessibilityService {
         }
         h.removeCallbacksAndMessages(null);
         if (e != null) {
-            e.stop();
-            e.buyStop();
+            e.halt();
             e.removeListener(listener);
         }
         hideBubble();
@@ -124,7 +124,28 @@ public class ClickService extends AccessibilityService {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
     }
 
-    public void tap(int x, int y) {
+    public void tap(final int x, final int y) {
+        if (bubble != null && blp != null && x >= blp.x - 4 && x <= blp.x + bubble.getWidth() + 4
+                && y >= blp.y - 4 && y <= blp.y + bubble.getHeight() + 4) {
+            // 浮動控制鈕剛好蓋住要點的地方：讓點擊穿過去，點完再恢復
+            bubbleTouchable(false);
+            h.postDelayed(() -> gesture(x, y), 150);
+            h.postDelayed(() -> bubbleTouchable(true), 600);
+        } else gesture(x, y);
+    }
+
+    private void bubbleTouchable(boolean on) {
+        if (bubble == null) return;
+        if (on) blp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        else blp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        bubble.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+        try {
+            wm.updateViewLayout(bubble, blp);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void gesture(int x, int y) {
         Path p = new Path();
         p.moveTo(Math.max(0, x), Math.max(0, y));
         GestureDescription.StrokeDescription sd = new GestureDescription.StrokeDescription(p, 0, 60);
@@ -215,7 +236,8 @@ public class ClickService extends AccessibilityService {
             if (bgWeb == null) return;
             bgWeb.resumeTimers();
             bgWeb.evaluateJavascript("window.__crac&&window.__crac.tick&&window.__crac.tick();"
-                    + (autoBg ? "window.__crac&&window.__crac.ensureHarvest&&window.__crac.ensureHarvest();" : ""), null);
+                    + (!autoBg ? "" : e.resting() ? "window.__crac&&window.__crac.stopHarvest&&window.__crac.stopHarvest();"
+                    : "window.__crac&&window.__crac.ensureHarvest&&window.__crac.ensureHarvest();"), null);
             h.postDelayed(this, 30000);
         }
     };
@@ -239,8 +261,9 @@ public class ClickService extends AccessibilityService {
             public void onPageFinished(android.webkit.WebView v, String url) {
                 if (url != null && url.contains("crrank.xpgs25.com")) {
                     v.evaluateJavascript("window.__cracAuto=1;" + js, null);
+                    v.evaluateJavascript(NotifyBridge.TOAST_JS, null);
                     if (autoBg) h.postDelayed(() -> {
-                        if (bgWeb != null) bgWeb.evaluateJavascript("window.__crac&&window.__crac.ensureHarvest&&window.__crac.ensureHarvest();", null);
+                        if (bgWeb != null && !e.resting()) bgWeb.evaluateJavascript("window.__crac&&window.__crac.ensureHarvest&&window.__crac.ensureHarvest();", null);
                     }, 2000);
                 }
             }
@@ -525,6 +548,7 @@ public class ClickService extends AccessibilityService {
         startPick("點一下「收成」按鈕的位置", (x, y) -> {
             e.x = x;
             e.y = y;
+            e.foundBtn = false;
             e.save();
             Toast.makeText(this, "已設定位置 (" + x + ", " + y + ")", Toast.LENGTH_SHORT).show();
             e.changed();

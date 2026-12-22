@@ -24,6 +24,18 @@ public final class NotifyBridge {
         show(ctx, title, text);
     }
 
+    /** 背景遊戲收成時跳出的「領取產出」→ 記到收成紀錄 */
+    static final String TOAST_JS = "(function(){if(window.__cracToast)return;window.__cracToast=1;new MutationObserver(function(ms){ms.forEach(function(m){"
+            + "m.addedNodes.forEach(function(n){var t=n.textContent||'';if(t.length<200&&t.indexOf('領取產出')>=0&&window.CRAndroid&&CRAndroid.harvest)CRAndroid.harvest(t);});});})"
+            + ".observe(document.documentElement,{childList:true,subtree:true});})();";
+
+    @JavascriptInterface
+    public void harvest(String text) {
+        final double[] v = Rules.parseToast(text);
+        final Engine e = Engine.get(ctx);
+        if (v != null) e.h.post(() -> e.record(v[0], v[1]));
+    }
+
     public static void show(Context ctx, String title, String text) {
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;

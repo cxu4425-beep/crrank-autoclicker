@@ -312,6 +312,12 @@ public final class Remote {
         }));
     }
 
+    private static org.json.JSONArray arr(long[] v) {
+        org.json.JSONArray a = new org.json.JSONArray();
+        for (long x : v) a.put(x);
+        return a;
+    }
+
     private String statusJson() {
         try {
             JSONObject o = new JSONObject();
@@ -328,6 +334,15 @@ public final class Remote {
                 rate = r.describe() + " → 約 " + GameReader.minutes(r.smartSec()) + " 分鐘後快滿";
             else rate = "還沒讀到遊戲（遊戲要在手機畫面上）";
             o.put("rate", rate);
+            long now = System.currentTimeMillis();
+            o.put("note", e.running ? e.note : "").put("alert", e.alerts.active != null ? e.alerts.text : "");
+            long day = Rules.Log.dayStart(now, 0), end = Rules.Log.dayStart(now, -1);
+            org.json.JSONArray days = new org.json.JSONArray();
+            long[][] ds = e.log.days(7, now);
+            for (int i = 0; i < 7; i++)
+                days.put(new org.json.JSONArray().put(Rules.Log.dayName(6 - i, now)).put(ds[i][0]).put(ds[i][1]));
+            o.put("stats", new JSONObject().put("today", arr(e.log.total(day, end)))
+                    .put("week", arr(e.log.total(Rules.Log.dayStart(now, 6), end))).put("days", days));
             if (android.os.Build.VERSION.SDK_INT < 30) o.put("no_frame", "Android 11 以上才能傳畫面");
             return o.toString();
         } catch (Exception ex) {

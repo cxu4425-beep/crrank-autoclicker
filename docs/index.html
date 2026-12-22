@@ -139,7 +139,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
 <main class="wrap">
   <div class="hero">
     <div>
-      <span class="pill">目前版本 <b id="cur-ver">v2.5</b> · 免費、開源</span>
+      <span class="pill">目前版本 <b id="cur-ver">v2.6</b> · 免費、開源</span>
       <h1>知識領土的<span class="hl">自動收成</span>小幫手</h1>
       <p class="lead">定時幫你點「收成」、補貨時自動買商店的東西。電腦、Android、iPhone 都能用，設定一次就能一直掛著。</p>
       <div class="dl">
@@ -177,9 +177,13 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
       <div class="card"><div class="ic">🌾</div><h3>自動判斷產量收成</h3><p>自己讀遊戲畫面上的每小時產量和還沒收的數量，在金幣／建材快滿（90%）前收，產量變了也跟著變，不用手動輸入。也能自訂固定間隔。</p></div>
       <div class="card"><div class="ic">🎁</div><h3>自動領取</h3><p>定時打開任務視窗，把任務、成就、Discord 每日補給能領的「領取」都按掉，不會按「跳過」。</p></div>
       <div class="card"><div class="ic">🔔</div><h3>能量快滿提醒</h3><p>能量到你設定的百分比就通知你回來答題：瀏覽器通知、Android 系統通知，或發到你的 Discord 頻道。</p></div>
-      <div class="card"><div class="ic">🎯</div><h3>自訂點擊位置</h3><p>在螢幕上點一下就記住位置，電腦版也能把滑鼠移過去按 F8 記錄。</p></div>
+      <div class="card"><div class="ic">🎯</div><h3>自動找「收成」按鈕</h3><p>不用設座標：每次收成前先在畫面上找按鈕，視窗移動、按鈕換位置都點得到，被擋住就先不點。也可以自己選位置：在螢幕上點一下就記住位置，電腦版也能把滑鼠移過去按 F8 記錄。</p></div>
       <div class="card"><div class="ic">🛒</div><h3>自動購買</h3><p>勾選要買的商品，或照順序點「物品 → 商店 → 分類 → 購買」。每樣最多買到庫存數量，缺貨就停。</p></div>
-      <div class="card"><div class="ic">⏰</div><h3>補貨時自動買</h3><p>商店每 30 分鐘（整點、半點）補貨，可設定補貨後幾秒去買，或每 N 分鐘檢查一次。</p></div>
+      <div class="card"><div class="ic">⏰</div><h3>補貨時自動買</h3><p>商店每 5 分鐘補貨，可設定補貨後幾秒去買，或每 N 分鐘檢查一次。</p></div>
+      <div class="card"><div class="ic">💰</div><h3>購買預算</h3><p>設定至少留多少金幣、每輪最多花多少，超過就不買；讀不到金幣時也不買。</p></div>
+      <div class="card"><div class="ic">📊</div><h3>收成紀錄</h3><p>今天、最近 7 天收了多少金幣和建材，加上 14 天的長條圖；遙控頁面上也看得到。</p></div>
+      <div class="card"><div class="ic">🚨</div><h3>出問題就通知</h3><p>連續 3 次沒收到、遊戲被擋住或關掉時，用電腦通知、Discord 或手機 ntfy App 告訴你。</p></div>
+      <div class="card"><div class="ic">🕒</div><h3>時段排程</h3><p>只在你設定的時間收成，其他時間暫停，或改成比較久才收一次。</p></div>
       <div class="card"><div class="ic">💾</div><h3>3 個存檔＋輪播</h3><p>購買步驟自動存檔，可以存 3 組；開「自動輪播」就會做完存檔1接著做存檔2、存檔3。</p></div>
       <div class="card"><div class="ic">🖱️</div><h3>支援滾動</h3><p>商品在畫面下面看不到時，加一個滾動步驟先捲過去再買（電腦用滾輪、手機用滑動）。</p></div>
       <div class="card"><div class="ic">🌙</div><h3>背景與息屏也收成</h3><p>電腦裝一次擴充功能，在原本的 Chrome／Edge（不用重新登入）背景照常收成；Android 息屏時自動改用背景遊戲繼續收成。</p></div>
@@ -239,6 +243,12 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
 
   <section id="faq">
     <h2>常見問題</h2>
+    <details class="faq"><summary>我正在用電腦，它會搶走滑鼠嗎？（v2.6）</summary>
+      <p>預設不會：程式會等滑鼠和鍵盤停下來 5 秒才去收成，只有倉庫快滿（98%）時才不等。秒數可以在「⚙ 設定」改，也可以關掉。</p></details>
+    <details class="faq"><summary>出問題的通知要怎麼設定？（v2.6）</summary>
+      <p>電腦右下角通知預設就開著。想在手機收到，有兩種方法：① Discord：頻道 → 編輯頻道 → 整合 → Webhook → 複製網址，貼到「⚙ 設定」；② 手機裝免費的「ntfy」App，在「⚙ 設定」按「產生」得到一組代碼，在 App 裡訂閱它。ntfy 的通知文字會經過 ntfy.sh，知道代碼的人都看得到，所以不要把代碼告訴別人。</p></details>
+    <details class="faq"><summary>開機自動啟動要怎麼開？（v2.6）</summary>
+      <p>電腦版「⚙ 設定 → 右下角與開機」勾「開機時自動啟動」，它會接著做關掉前正在做的事；同一頁可以讓視窗縮小或按 ✕ 時收到右下角。預設都是關的，取消勾選就會移除。</p></details>
     <details class="faq"><summary>遊戲一定要放在前面嗎？</summary>
       <p>不用。照螢幕位置點的模式（電腦版連點、自動購買分頁）才需要看得到遊戲畫面。想在背景跑有兩種方式：</p>
       <ul>
@@ -283,7 +293,25 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
     <div class="log">
 
       <div class="ver latest">
-        <h3>v2.5 <span class="date">2026-11-27</span> <span class="badge">最新</span></h3>
+        <h3>v2.6 <span class="date">2026-12-22</span> <span class="badge">最新</span></h3>
+        <p class="sum">自動找收成按鈕、收成紀錄、出問題通知等 8 個新功能，並跟上遊戲改版。</p>
+        <ul>
+          <li>🎯 自動找「收成」按鈕：不用設座標，視窗移動或按鈕換位置都點得到；停在主選單會自動按「繼續遊戲」；被別的視窗擋住就先不點</li>
+          <li>🚨 出問題就通知：連續 3 次沒收到、遊戲被擋住、縮小或關掉時，用電腦通知、Discord 或手機 ntfy 告訴你，恢復後也會說一聲</li>
+          <li>🖱 你在用電腦時先不點：等滑鼠鍵盤停下來再收，倉庫快滿時才不等（電腦版）</li>
+          <li>📊 收成紀錄：今天、最近 7 天的金幣和建材，14 天長條圖，可以匯出 CSV（電腦版）；遙控頁面也看得到</li>
+          <li>💰 購買預算：至少留多少金幣、每輪最多花多少，讀不到金幣就不買</li>
+          <li>📌 收到右下角繼續執行、開機自動啟動並接著做（電腦版）；Android 重新開機後可以接著做</li>
+          <li>🕒 時段排程：其他時間暫停，或改成比較久才收一次</li>
+          <li>💾 設定匯出、匯入</li>
+          <li>🔧 跟上遊戲改版：認得新標題「CR World」、商店改成每 5 分鐘補貨、面板重新讀得到商品名稱、能量提醒看得懂小數</li>
+          <li>⚠️ 有裝擴充功能的話，更新後請到 chrome://extensions 按「重新載入」。Android 版的新功能還沒有在實際手機上測過，有問題請回報</li>
+        </ul>
+        <div class="rels"><a href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/tag/v2.6">查看 v2.6 →</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/download/v2.6/source-code.txt">📄 原始碼 txt</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/archive/refs/tags/v2.6.zip">📦 原始碼 zip</a></div>
+      </div>
+
+      <div class="ver">
+        <h3>v2.5 <span class="date">2026-11-27</span></h3>
         <p class="sum">沒裝擴充功能時的自動判斷變得超準。</p>
         <ul>
           <li>🎯 改成讀每次收成跳出的「領取產出 +金幣、+建材」：產量＝這次收了多少 ÷ 距離上次收成多久。實測 金幣 5112/時、建材 3711/時（實際 5107／3709，誤差 0.1% 以內）</li>

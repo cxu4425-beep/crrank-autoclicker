@@ -25,7 +25,7 @@ public final class Rules {
     }
 
     // ---------- 讀文字 ----------
-    private static final String N = "(\\d[\\d,]*)";
+    private static final String N = "(\\d[\\d,]*(?:\\.\\d+)?[kKmM萬]?)";
     private static final Pattern T_GOLD = Pattern.compile(N + "\\s*金幣"), T_MAT = Pattern.compile(N + "\\s*建材");
     private static final Pattern AMOUNT = Pattern.compile("\\d[\\d,]*(?:\\.\\d+)?[kKmM萬]?");
     private static final Pattern RATE = Pattern.compile("\\+\\s*[\\d,.]+[kKmM萬]?\\s*/\\s*時");
@@ -44,8 +44,12 @@ public final class Rules {
         return new double[]{hg ? plain(g.group(1)) : 0, hm ? plain(m.group(1)) : 0};
     }
 
+    /** 「443」「1,200」「1.83k」（遊戲把 1000 以上縮寫）→ 數字。 */
     private static double plain(String s) {
-        return Double.parseDouble(s.replace(",", ""));
+        s = s.replace(",", "");
+        char u = s.charAt(s.length() - 1);
+        double k = u == 'k' || u == 'K' ? 1e3 : u == 'm' || u == 'M' ? 1e6 : u == '萬' ? 1e4 : 1;
+        return Math.round(Double.parseDouble(k > 1 ? s.substring(0, s.length() - 1) : s) * k * 100) / 100.0;
     }
 
     /** 「333k」是四捨五入過的，回傳實際最少是多少（保守估計，買東西才不會超過）。 */

@@ -628,6 +628,8 @@ public final class Engine {
     // ---------- 收成一次：找按鈕 → 點 → 確認有沒有收到 ----------
     private volatile boolean harvesting;
     private int harvestGen;
+    private static final int RETRY = 2;   // 沒收到就再點，最多幾次
+    private int retried;
 
     public static String reason(String why) {
         switch (why) {
@@ -643,6 +645,7 @@ public final class Engine {
     private void harvest(boolean auto) {
         if (harvesting || ClickService.inst == null) return;
         harvesting = true;
+        retried = 0;
         findAndTap(auto, ++harvestGen, false);
     }
 
@@ -704,8 +707,14 @@ public final class Engine {
             return;
         }
         double[] now = pending(g);
-        if (g.game && now != null && before != null && before[0] + before[1] > 20 && now[0] + now[1] > (before[0] + before[1]) * 0.5)
-            finish(auto, "miss", null);
+        if (g.game && now != null && before != null && before[0] + before[1] > 20 && now[0] + now[1] > (before[0] + before[1]) * 0.5) {
+            if (retried < RETRY) {   // 確認沒收到 → 重新找按鈕再點一次
+                retried++;
+                note = "🔁 沒收到，再點一次（第 " + retried + " 次重試）";
+                changed();
+                findAndTap(auto, gen, false);
+            } else finish(auto, "miss", null);
+        }
         else finish(auto, "ok", before);
     }
 

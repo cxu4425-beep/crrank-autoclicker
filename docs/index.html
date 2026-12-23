@@ -139,7 +139,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
 <main class="wrap">
   <div class="hero">
     <div>
-      <span class="pill">目前版本 <b id="cur-ver">v2.7</b> · 免費、開源</span>
+      <span class="pill">目前版本 <b id="cur-ver">v2.8</b> · 免費、開源</span>
       <h1>知識領土的<span class="hl">自動收成</span>小幫手</h1>
       <p class="lead">定時幫你點「收成」、補貨時自動買商店的東西。電腦、Android、iPhone 都能用，設定一次就能一直掛著。</p>
       <div class="dl">
@@ -181,15 +181,18 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
       <div class="card"><div class="ic">🛒</div><h3>自動購買</h3><p>勾選要買的商品，或照順序點「物品 → 商店 → 分類 → 購買」。每樣最多買到庫存數量，缺貨就停。</p></div>
       <div class="card"><div class="ic">⏰</div><h3>補貨時自動買</h3><p>商店每 5 分鐘補貨，可設定補貨後幾秒去買，或每 N 分鐘檢查一次。</p></div>
       <div class="card"><div class="ic">💰</div><h3>購買預算</h3><p>設定至少留多少金幣、每輪最多花多少，超過就不買；讀不到金幣時也不買。</p></div>
-      <div class="card"><div class="ic">📊</div><h3>收成紀錄</h3><p>今天、最近 7 天收了多少金幣和建材，加上 14 天的長條圖；遙控頁面上也看得到。</p></div>
-      <div class="card"><div class="ic">🚨</div><h3>出問題就通知</h3><p>連續 3 次沒收到、遊戲被擋住或關掉時，用電腦通知、Discord 或手機 ntfy App 告訴你。</p></div>
+      <div class="card"><div class="ic">📊</div><h3>收成紀錄</h3><p>今天平均每小時賺多少、今天和最近 7 天的總量，加上每小時和每天的長條圖；遙控頁面上也看得到。</p></div>
+      <div class="card"><div class="ic">🚨</div><h3>出問題就通知</h3><p>連續幾輪沒收到、遊戲被擋住或關掉時，用電腦通知、Discord 或手機 ntfy App 告訴你。</p></div>
+      <div class="card"><div class="ic">🛠</div><h3>沒收到會自己處理</h3><p>點完確認金幣有沒有增加，沒收到就再點；還是不行就關掉擋住的視窗，或重新整理遊戲（電腦版）。</p></div>
+      <div class="card"><div class="ic">👤</div><h3>設定組</h3><p>不同帳號或遊戲區各存一組設定，點一下就切換，原本在執行會接著跑（電腦版）。</p></div>
+      <div class="card"><div class="ic">🛑</div><h3>緊急停止</h3><p>按 F7，收成和購買全部馬上停下來，不管你在哪個視窗（電腦版）。</p></div>
       <div class="card"><div class="ic">🕒</div><h3>時段排程</h3><p>只在你設定的時間收成，其他時間暫停，或改成比較久才收一次。</p></div>
       <div class="card"><div class="ic">💾</div><h3>3 個存檔＋輪播</h3><p>購買步驟自動存檔，可以存 3 組；開「自動輪播」就會做完存檔1接著做存檔2、存檔3。</p></div>
       <div class="card"><div class="ic">🖱️</div><h3>支援滾動</h3><p>商品在畫面下面看不到時，加一個滾動步驟先捲過去再買（電腦用滾輪、手機用滑動）。</p></div>
       <div class="card"><div class="ic">🌙</div><h3>背景與息屏也收成</h3><p>電腦裝一次擴充功能，在原本的 Chrome／Edge（不用重新登入）背景照常收成；Android 息屏時自動改用背景遊戲繼續收成。</p></div>
       <div class="card"><div class="ic">📱</div><h3>遠端遙控＋實時畫面</h3><p>手機掃 QR Code，4G／5G 也能遙控，不用同一個 Wi-Fi；還看得到實時畫面，確定真的有改到。全程加密。</p></div>
       <div class="card"><div class="ic">☁️</div><h3>帳號同步</h3><p>用 Discord 登入，手機和電腦的收成設定、紀錄、狀態會同步，也能互相開始／停止；同時在收時只留後來開始的那台。</p></div>
-      <div class="card"><div class="ic">🔄</div><h3>自動更新</h3><p>電腦版開啟時檢查新版，按一下就自己下載、替換、重開；Android 會提示下載新的 APK。</p></div>
+      <div class="card"><div class="ic">🔄</div><h3>自動更新</h3><p>電腦版會定時檢查新版，按一下就自己下載、替換、重開；Android 會提示下載新的 APK。</p></div>
       <div class="card"><div class="ic">🤖</div><h3>Android App</h3><p>功能和電腦版一樣：浮動控制鈕、全螢幕選位置，還有內建遊戲模式（不用開無障礙權限）。</p></div>
     </div>
   </section>
@@ -281,6 +284,10 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
       <p>因為程式沒有買數位簽章，Windows SmartScreen 可能會提醒。按「其他資訊 → 仍要執行」即可；不放心的話可以看 GitHub 上的原始碼自己打包。第一次開啟時防火牆詢問要按「允許」，手機遙控才連得到。</p></details>
     <details class="faq"><summary>會收集我的資料嗎？</summary>
       <p>不登入就不會：程式只在你的電腦／手機上執行。有用 Discord 登入「帳號同步」時，伺服器會存你的 Discord 編號和名稱、裝置名稱、收成設定和最近約 180 天的收成紀錄，只用來同步，不會存密碼、遊戲帳號、座標、購買步驟和通知網址。「⚙ 設定」裡按「刪除雲端帳號和資料」就會全部刪掉。</p></details>
+    <details class="faq"><summary>「卡住自動恢復」會不會亂按？（v2.8）</summary>
+      <p>只有重試後還是沒收到才會動作，而且會等你停手。它只按 Esc（關掉視窗）和 F5（重新整理），再按「繼續遊戲」，不會買東西也不會答題；畫面上正在答題就完全不動。重新整理最快 10 分鐘一次，連續 3 次沒用就停下來通知你。不想要可以到「⚙ 設定」關掉。</p></details>
+    <details class="faq"><summary>兩個帳號要怎麼設定？（v2.8）</summary>
+      <p>在「🖱 連點」最上面的「👤 設定組」按「＋ 新增」，改好這個帳號的間隔、購買和時段。兩個遊戲視窗同時開著的話，每組各按一次「🪟 選遊戲視窗」指定要點哪一個。一次只會跑目前這一組；收成紀錄是合在一起算的。</p></details>
     <details class="faq"><summary>帳號同步怎麼用？（v2.7）</summary>
       <p>電腦版在「🖱 連點」分頁往下找「☁ 帳號同步」，按「用 Discord 登入」，瀏覽器上的代碼和程式一樣就按確認；Android App 也在「連點」分頁，用同一個 Discord 帳號登入就好。iPhone 或別台電腦可以在<a href="remote.html">遙控頁面</a>登入，看狀態、開始／停止和總紀錄。改設定通常幾秒內就會同步。座標和購買步驟每台不一樣，不會同步。看實時畫面和點畫面還是要掃 QR Code。網頁面板（書籤、使用者腳本、擴充功能）沒有同步。</p></details>
     <details class="faq"><summary>手機和電腦會不會同時搶著收成？（v2.7）</summary>
@@ -298,7 +305,26 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
     <div class="log">
 
       <div class="ver latest">
-        <h3>v2.7 <span class="date">2026-12-23</span> <span class="badge">最新</span></h3>
+        <h3>v2.8 <span class="date">2026-12-23</span> <span class="badge">最新</span></h3>
+        <p class="sum">沒收到會自己再點、卡住會自己恢復，還能一鍵切換帳號設定。</p>
+        <ul>
+          <li>✅ 收成確認和重試：點完看金幣有沒有增加，沒收到就再點（預設最多再點 2 次；Android 也有）</li>
+          <li>🖼 以圖找按鈕：用圖片比對找「收成」，換解析度、縮放、移動視窗都不會點歪；也能自己框圖片</li>
+          <li>🛠 卡住自動恢復：按 Esc 關掉擋住的視窗，斷線或沒反應就重新整理再進遊戲；正在答題時不動</li>
+          <li>🔔 失敗通知：可以設連續幾輪沒收到才通知（電腦、Discord Webhook、ntfy），內容會寫最後一次收到的時間</li>
+          <li>📊 收成紀錄多了「每小時」圖表和今天平均每小時賺多少</li>
+          <li>👤 設定組：不同帳號或遊戲區各存一組（最多 8 組），點一下就切換；同時開好幾個遊戲視窗時可以指定要點哪一個</li>
+          <li>🛑 緊急停止：按 F7 收成和購買全部馬上停（熱鍵可以換）</li>
+          <li>⬇ 一直開著也會每 6 小時檢查新版，在視窗最上面提醒</li>
+          <li>🔧 修正 1,000 以上的收成（遊戲寫成 1.83k）在紀錄裡變成 0 或沒記到，電腦、Android、擴充功能都修好了</li>
+          <li>⌨️ 修正 F8／F9／F10 快速輕按時偶爾沒反應</li>
+          <li>⚠️ 有裝擴充功能的話，更新後請到 chrome://extensions 按「重新載入」。設定組、以圖找按鈕、卡住恢復、緊急停止只有電腦版有；時段排程沿用 v2.6 的</li>
+        </ul>
+        <div class="rels"><a href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/tag/v2.8">查看 v2.8 →</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/download/v2.8/source-code.txt">📄 原始碼 txt</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/archive/refs/tags/v2.8.zip">📦 原始碼 zip</a></div>
+      </div>
+
+      <div class="ver">
+        <h3>v2.7 <span class="date">2026-12-23</span></h3>
         <p class="sum">用 Discord 登入，手機和電腦同步。</p>
         <ul>
           <li>☁️ 新增帳號：用 Discord 登入，只讀取名稱和編號；不登入也能照常使用</li>

@@ -71,6 +71,8 @@ button.on{background:var(--yel)!important;color:var(--ink)!important}
 .bars{display:flex;height:120px;align-items:flex-end;border-bottom:1px solid var(--line)}.bars button{all:unset;flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center;gap:2px;cursor:pointer;border-radius:6px 6px 0 0}
 .bars button.sel{background:var(--soft)}.bars i{width:10px;border-radius:4px 4px 0 0}.days{display:flex;font-size:11px;color:var(--muted);text-align:center;margin-top:4px}.days span{flex:1}
 .g{background:#B97A00}.m{background:#2F6FDE}
+.abtn{display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;border-radius:14px;background:var(--yel);color:var(--ink);font-weight:800;text-decoration:none}
+.code{display:block;font-size:30px;letter-spacing:.1em}
 .err{background:#FFF4D6;border-color:#F2D48A}
 </style>
 </head>
@@ -80,6 +82,21 @@ button.on{background:var(--yel)!important;color:var(--ink)!important}
   <select id="devSel" hidden aria-label="選擇要遙控的裝置"></select>
 </header>
 <main>
+  <div class="card" id="acct" hidden>
+    <h2>☁ 帳號同步</h2>
+    <div id="acOut">
+      <div class="muted">用 Discord 登入，就能看電腦和手機的狀態、開始或停止收成，不用掃 QR Code。</div>
+      <div class="row"><a class="abtn" id="acLogin" target="_blank" rel="noopener">用 Discord 登入</a></div>
+      <div id="acCode" hidden>確認代碼（要和登入頁上的一樣）<b class="code" id="acCodeTx"></b></div>
+      <div class="muted">只會讀取你的 Discord 名稱和編號，看不到密碼、訊息或伺服器。</div>
+    </div>
+    <div id="acIn" hidden>
+      <div class="row"><b class="grow" id="acName"></b><button class="sm" id="acLogout">登出</button></div>
+      <div id="acDevs"></div>
+      <div class="stats" style="margin-top:8px"><div><span class="muted">今天（全部裝置）</span><b id="a1g"></b><b id="a1m"></b><span class="muted" id="a1n"></span></div><div><span class="muted">最近 7 天</span><b id="a7g"></b><b id="a7m"></b><span class="muted" id="a7n"></span></div></div>
+    </div>
+    <div class="muted" id="acMsg" style="margin-top:6px"></div>
+  </div>
   <div id="empty" class="card err" hidden>
     <h2>👋 還沒有記住的電腦</h2>
     <p>在電腦版（或 Android App）「📱 手機」分頁，用這支手機掃描「🌍 遠端遙控」的 QR Code 一次就好，之後打開這個頁面會自動連上。</p>
@@ -140,7 +157,7 @@ button.on{background:var(--yel)!important;color:var(--ink)!important}
     <div class="muted" id="a2hs">📲 加到主畫面：iPhone 用 Safari 按「分享」→「加入主畫面」；Android Chrome 按右上角 ⋮ →「加到主畫面」。</div>
   </div>
 
-  <p class="muted">🔒 指令和畫面全部用 QR Code 裡的金鑰加密（AES-256），中繼伺服器看不到內容；金鑰只存在這支手機上，不會傳到任何伺服器。連結等於遙控器，不要分享給別人；外流的話在電腦版按「🔄 換新連結」。</p>
+  <p class="muted">🔒 指令和畫面全部用 QR Code 裡的金鑰加密（AES-256），中繼伺服器看不到內容；QR Code 的金鑰只存在這支手機上，不會傳到任何伺服器。連結等於遙控器，不要分享給別人；外流的話在電腦版按「🔄 換新連結」。</p>
 </main>
 <div id="viewer" aria-label="放大檢視">
   <img id="vimg" alt="電腦畫面（放大）">
@@ -450,6 +467,113 @@ $('buy').onclick=function(){cmd('buy');toast('已送出');};
 $('pause').onclick=function(){paused=!paused;$('pause').textContent=paused?'▶ 繼續':'⏸ 暫停';if(!paused)watch();};
 document.addEventListener('visibilitychange',watch);
 setInterval(watch,6000);setInterval(tick,1000);setInterval(function(){if(!$('devList').contains(document.activeElement))renderDevices();},30000);
+
+// ---- ☁ 帳號：用 Discord 登入，看所有裝置的狀態、開始／停止、合併的收成紀錄 ----
+(function(){
+  var API='https://crrank-account.cxu4425.workers.dev';  // 帳號伺服器網址，和電腦版的 ACCOUNT_API 一樣；空的就不顯示
+  if(!API)return;
+  var L='crrank_account',ac={},v='',polling=0,rev=0,devs=[],days={},peers={},seen={},chan=null,ck=null,am=null,ag=0,busy=false,again=false,lastPull=0;
+  try{ac=JSON.parse(localStorage.getItem(L)||'{}')||{};}catch(e){}
+  if(!/^[0-9a-f]{16}$/.test(ac.dev||''))ac.dev=hex(8);
+  function store(){try{localStorage.setItem(L,JSON.stringify(ac));}catch(e){}}
+  function msg(t){$('acMsg').textContent=t||'';}
+  function api(p,b,tok){
+    var h={'Content-Type':'application/json'};if(tok)h.Authorization='Bearer '+tok;
+    return fetch(API+'/api/'+p,{method:'POST',headers:h,body:JSON.stringify(b||{})}).then(function(r){return r.json().then(function(o){if(!r.ok){var e=new Error(o.error||'伺服器出錯');e.status=r.status;throw e;}return o;});});
+  }
+  function b64(u){return btoa(String.fromCharCode.apply(null,u)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+  // 先把登入連結準備好，按下去才不會被當成彈出視窗擋掉
+  function prepare(){
+    var u=new Uint8Array(32);crypto.getRandomValues(u);var nv=b64(u);
+    crypto.subtle.digest('SHA-256',te.encode(nv)).then(function(d){
+      v=nv;var ch=Array.prototype.map.call(new Uint8Array(d),function(x){return ('0'+x.toString(16)).slice(-2);}).join('');
+      $('acLogin').href=API+'/login?c='+ch+'&d='+ac.dev+'&k=web&n='+encodeURIComponent(/iPhone|iPad/.test(navigator.userAgent)?'iPhone 網頁':'遙控網頁');
+      $('acCodeTx').textContent=('00000'+parseInt(ch.slice(0,12),16)%1000000).slice(-6);
+    });
+  }
+  function poll(id,end){
+    if(id!==polling)return;
+    if(Date.now()>end){polling=0;$('acCode').hidden=true;prepare();return msg('登入逾時，請再按一次');}
+    api('poll',{v:v}).then(function(r){
+      if(id!==polling)return;
+      if(!r.token)return setTimeout(poll,2500,id,end);
+      polling=0;ac.token=r.token;ac.name=r.name;store();msg('');show();pull();
+    }).catch(function(){setTimeout(poll,2500,id,end);});
+  }
+  $('acLogin').onclick=function(ev){if(!v){ev.preventDefault();return;}$('acCode').hidden=false;msg('登入完回到這一頁就好');polling=Date.now();setTimeout(poll,2500,polling,Date.now()+600000);};
+  function out(t){delete ac.token;store();rev=0;devs=[];days={};peers={};chan=null;ag++;if(am){am.close();am=null;}$('acCode').hidden=true;prepare();show();msg(t);}
+  $('acLogout').onclick=function(){api('logout',{},ac.token).then(function(){out('');}).catch(function(e){if(e.status===401)out('');else toast('登出失敗，請檢查網路');});};
+  function pull(){
+    if(!ac.token)return;if(busy){again=true;return;}
+    busy=true;lastPull=Date.now();var tok=ac.token;
+    api('sync',{since:rev},tok).then(function(r){
+      if(ac.token!==tok)return;
+      if(r.full)days={};
+      r.days.forEach(function(x){days[x[0]+'/'+x[1]]=x[2].map(function(y){return [y[0],y[1],y[2],x[0]];});});
+      Object.keys(days).forEach(function(k){days[k]=days[k].filter(function(y){return y[0]>r.cleared;});});
+      rev=r.rev;devs=r.devices;ac.name=r.name;msg('');
+      if(!chan||chan.t!==r.topic||chan.k!==r.key){chan={t:r.topic,k:r.key};peers={};live();}
+      show();
+    }).catch(function(e){if(ac.token!==tok)return;if(e.status===401)out('已經登出了，要看的話請再登入一次');else msg('連不上帳號伺服器，等一下會自己再試');})
+      .then(function(){busy=false;if(again){again=false;pull();}});
+  }
+  var aad=te.encode('crrank-a1');
+  function live(){
+    var g=++ag,c=chan;if(am){am.close();am=null;}
+    crypto.subtle.importKey('raw',unb64(c.k),{name:'AES-GCM'},false,['encrypt','decrypt']).then(function(k){if(g===ag){ck=k;join(g,c);}});
+  }
+  function join(g,c){
+    if(g!==ag)return;
+    var m=new MQ(BROKERS[0],function(t,p){got(g,p);},function(s){
+      if(g!==ag){m.close();return;}
+      if(s==='up'){am=m;m.subscribe('crrank/a1/'+c.t);send({t:'Q'});}
+      else{am=null;setTimeout(join,3000,g,c);}
+    });
+  }
+  function send(o){
+    if(!am||!chan)return false;
+    o.ts=Date.now();o.n=hex(8);o.from=ac.dev;
+    var iv=new Uint8Array(12),m=am,t=chan.t;crypto.getRandomValues(iv);
+    crypto.subtle.encrypt({name:'AES-GCM',iv:iv,additionalData:aad},ck,te.encode(JSON.stringify(o))).then(function(ct){m.publish('crrank/a1/'+t,cat(iv,new Uint8Array(ct)));});
+    return true;
+  }
+  function got(g,p){
+    if(g!==ag||p.length<29)return;
+    crypto.subtle.decrypt({name:'AES-GCM',iv:p.subarray(0,12),additionalData:aad},ck,p.subarray(12)).then(function(pt){
+      var o=JSON.parse(td.decode(pt)),now=Date.now();
+      if(g!==ag||o.from===ac.dev||Math.abs(now-o.ts)>300000||seen[o.n])return;
+      Object.keys(seen).forEach(function(k){if(now-seen[k]>600000)delete seen[k];});seen[o.n]=now;
+      if(o.t==='S'){var old=peers[o.from];if(!old||old.ts<=o.ts){o.rx=now;peers[o.from]=o;show();}}
+      else if(o.t==='N')pull();
+    }).catch(function(){});
+  }
+  var sig='';
+  function show(){
+    $('acct').hidden=false;$('acOut').hidden=!!ac.token;$('acIn').hidden=!ac.token;if(!ac.token){sig='';return;}
+    $('acName').textContent='已登入：'+(ac.name||'');
+    var now=Date.now(),list=devs.filter(function(d){return d.kind!=='web';}).map(function(d){
+      var p=peers[d.id],on=p&&now-p.rx<75000,run=on&&p.running,n=on?Math.max(0,Math.round((p.next-now)/1000)):0;
+      return {id:d.id,nm:(d.kind==='pc'?'💻 ':'📱 ')+d.name,run:run,ctl:on&&p.ctl!==false,tx:!on?'離線':!run?'已停止':p.alert?'⚠️ '+p.alert:p.note||'執行中 · 下次 '+fmtNext(n)};
+    });
+    var s=JSON.stringify(list.map(function(d){return [d.id,d.nm,d.run,d.ctl];}));
+    if(s!==sig){sig=s;$('acDevs').innerHTML=list.map(function(d){return '<div class="dev"><div class="grow"><div class="nm">'+esc(d.nm)+'</div><div class="muted"></div></div>'+(d.ctl?'<button class="sm '+(d.run?'':'yel')+'" data-to="'+esc(d.id)+'" data-cmd="'+(d.run?'stop':'start')+'">'+(d.run?'■ 停止':'▶ 開始')+'</button>':'')+'</div>';}).join('')||'<p class="muted">還沒有裝置。在電腦版或 Android App 用同一個 Discord 帳號登入就會出現。</p>';}
+    list.forEach(function(d,i){$('acDevs').children[i].querySelector('.muted').textContent=d.tx;});
+  }
+  function totals(){
+    var d=new Date();d.setHours(0,0,0,0);var t1=d.getTime()/1000;d.setDate(d.getDate()-6);var t7=d.getTime()/1000,a=[0,0,0],w=[0,0,0],all=[],keep=[];
+    Object.keys(days).forEach(function(k){days[k].forEach(function(r){if(r[0]>=t7)all.push(r);});});
+    all.sort(function(x,y){return x[0]-y[0];});
+    all.forEach(function(r){  // 同一次收成兩台都記到只算一次
+      if(keep.slice(-4).some(function(o){return o[3]!==r[3]&&r[0]-o[0]<=20&&o[1]===r[1]&&o[2]===r[2];}))return;
+      keep.push(r);w[0]+=r[1];w[1]+=r[2];w[2]++;if(r[0]>=t1){a[0]+=r[1];a[1]+=r[2];a[2]++;}
+    });
+    [['a1',a],['a7',w]].forEach(function(x){$(x[0]+'g').textContent='🪙 '+N(x[1][0]);$(x[0]+'m').textContent='📦 '+N(x[1][1]);$(x[0]+'n').textContent='收成 '+x[1][2]+' 次';});
+  }
+  $('acDevs').onclick=function(ev){var b=ev.target.closest('button');if(!b)return;toast(send({t:'C',to:b.dataset.to,cmd:b.dataset.cmd})?'已送出，等回應…':'還沒連上，稍等一下');};
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){pull();send({t:'Q'});}});
+  setInterval(function(){if(!ac.token)return;show();totals();if(document.visibilityState==='visible'&&Date.now()-lastPull>600000)pull();},1000);
+  store();prepare();show();pull();
+})();
 
 // ---- 啟動：網址裡有連結就記住（然後把金鑰從網址列清掉），沒有就用上次的裝置 ----
 var fromUrl=parseLink(location.hash);

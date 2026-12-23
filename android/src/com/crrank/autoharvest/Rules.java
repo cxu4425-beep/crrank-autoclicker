@@ -260,6 +260,73 @@ public final class Rules {
             write(false, rows);
         }
 
+        // ----- 登入帳號後，其他裝置的紀錄 {裝置: {天: [[時間, 金幣, 建材]…]}} -----
+        private java.util.Map<String, java.util.Map<Long, List<long[]>>> cloud = new java.util.HashMap<>();
+        private int cloudVer;
+        private String allVer = "";
+        private List<Row> all = new ArrayList<>();
+
+        /** 一次收成；dev 空字串＝這台 */
+        public static final class Row {
+            public final long[] v;
+            public final String dev;
+
+            Row(long[] v, String dev) {
+                this.v = v;
+                this.dev = dev;
+            }
+        }
+
+        public synchronized List<long[]> own() {
+            return new ArrayList<>(rows);
+        }
+
+        public synchronized java.util.Map<String, java.util.Map<Long, List<long[]>>> cloud() {
+            return cloud;
+        }
+
+        public synchronized void setCloud(java.util.Map<String, java.util.Map<Long, List<long[]>>> c) {
+            cloud = c;
+            cloudVer++;
+        }
+
+        /** 刪掉 t（含）以前的紀錄：在別的裝置按了「清除紀錄」 */
+        public synchronized void dropUntil(long t) {
+            List<long[]> keep = new ArrayList<>();
+            for (long[] v : rows) if (v[0] > t) keep.add(v);
+            if (keep.size() == rows.size()) return;
+            rows.clear();
+            rows.addAll(keep);
+            write(false, rows);
+        }
+
+        public synchronized String ver() {
+            return rows.size() + "/" + cloudVer;
+        }
+
+        /** 這台＋其他裝置，照時間排；同一次收成兩台都記到只算一次 */
+        public synchronized List<Row> allRows() {
+            if (allVer.equals(ver())) return all;
+            List<Row> l = new ArrayList<>(), out = new ArrayList<>();
+            for (long[] v : rows) l.add(new Row(v, ""));
+            long cut = System.currentTimeMillis() / 1000 - 180L * 86400;
+            for (java.util.Map.Entry<String, java.util.Map<Long, List<long[]>>> d : cloud.entrySet())
+                for (List<long[]> day : d.getValue().values())
+                    for (long[] v : day) if (v[0] >= cut) l.add(new Row(v, d.getKey()));
+            java.util.Collections.sort(l, (p, q) -> Long.compare(p.v[0], q.v[0]));
+            for (Row r : l) {
+                boolean dup = false;
+                for (int i = Math.max(0, out.size() - 4); i < out.size(); i++) {
+                    Row o = out.get(i);
+                    dup |= !o.dev.equals(r.dev) && r.v[0] - o.v[0] <= 20 && o.v[1] == r.v[1] && o.v[2] == r.v[2];
+                }
+                if (!dup) out.add(r);
+            }
+            all = out;
+            allVer = ver();
+            return out;
+        }
+
         public static long dayStart(long now, int back) {
             Calendar c = Calendar.getInstance();
             c.setTimeInMillis(now);
@@ -274,10 +341,10 @@ public final class Rules {
         /** {金幣, 建材, 次數} */
         public synchronized long[] total(long since, long until) {
             long[] r = new long[3];
-            for (long[] v : rows)
-                if (v[0] >= since && v[0] < until) {
-                    r[0] += v[1];
-                    r[1] += v[2];
+            for (Row x : allRows())
+                if (x.v[0] >= since && x.v[0] < until) {
+                    r[0] += x.v[1];
+                    r[1] += x.v[2];
                     r[2]++;
                 }
             return r;

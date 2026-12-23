@@ -139,7 +139,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
 <main class="wrap">
   <div class="hero">
     <div>
-      <span class="pill">目前版本 <b id="cur-ver">v2.6.1</b> · 免費、開源</span>
+      <span class="pill">目前版本 <b id="cur-ver">v2.7</b> · 免費、開源</span>
       <h1>知識領土的<span class="hl">自動收成</span>小幫手</h1>
       <p class="lead">定時幫你點「收成」、補貨時自動買商店的東西。電腦、Android、iPhone 都能用，設定一次就能一直掛著。</p>
       <div class="dl">
@@ -188,6 +188,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
       <div class="card"><div class="ic">🖱️</div><h3>支援滾動</h3><p>商品在畫面下面看不到時，加一個滾動步驟先捲過去再買（電腦用滾輪、手機用滑動）。</p></div>
       <div class="card"><div class="ic">🌙</div><h3>背景與息屏也收成</h3><p>電腦裝一次擴充功能，在原本的 Chrome／Edge（不用重新登入）背景照常收成；Android 息屏時自動改用背景遊戲繼續收成。</p></div>
       <div class="card"><div class="ic">📱</div><h3>遠端遙控＋實時畫面</h3><p>手機掃 QR Code，4G／5G 也能遙控，不用同一個 Wi-Fi；還看得到實時畫面，確定真的有改到。全程加密。</p></div>
+      <div class="card"><div class="ic">☁️</div><h3>帳號同步</h3><p>用 Discord 登入，手機和電腦的收成設定、紀錄、狀態會同步，也能互相開始／停止；同時在收時只留後來開始的那台。</p></div>
       <div class="card"><div class="ic">🔄</div><h3>自動更新</h3><p>電腦版開啟時檢查新版，按一下就自己下載、替換、重開；Android 會提示下載新的 APK。</p></div>
       <div class="card"><div class="ic">🤖</div><h3>Android App</h3><p>功能和電腦版一樣：浮動控制鈕、全螢幕選位置，還有內建遊戲模式（不用開無障礙權限）。</p></div>
     </div>
@@ -279,7 +280,11 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
     <details class="faq"><summary>Windows 說這個檔案不常見、跳出警告？</summary>
       <p>因為程式沒有買數位簽章，Windows SmartScreen 可能會提醒。按「其他資訊 → 仍要執行」即可；不放心的話可以看 GitHub 上的原始碼自己打包。第一次開啟時防火牆詢問要按「允許」，手機遙控才連得到。</p></details>
     <details class="faq"><summary>會收集我的資料嗎？</summary>
-      <p>不會。程式只在你的電腦／手機上執行，手機遙控只在你家的區網內連線，而且連結帶有隨機密碼。</p></details>
+      <p>不登入就不會：程式只在你的電腦／手機上執行。有用 Discord 登入「帳號同步」時，伺服器會存你的 Discord 編號和名稱、裝置名稱、收成設定和最近約 180 天的收成紀錄，只用來同步，不會存密碼、遊戲帳號、座標、購買步驟和通知網址。「⚙ 設定」裡按「刪除雲端帳號和資料」就會全部刪掉。</p></details>
+    <details class="faq"><summary>帳號同步怎麼用？（v2.7）</summary>
+      <p>電腦版在「🖱 連點」分頁往下找「☁ 帳號同步」，按「用 Discord 登入」，瀏覽器上的代碼和程式一樣就按確認；Android App 也在「連點」分頁，用同一個 Discord 帳號登入就好。iPhone 或別台電腦可以在<a href="remote.html">遙控頁面</a>登入，看狀態、開始／停止和總紀錄。改設定通常幾秒內就會同步。座標和購買步驟每台不一樣，不會同步。看實時畫面和點畫面還是要掃 QR Code。網頁面板（書籤、使用者腳本、擴充功能）沒有同步。</p></details>
+    <details class="faq"><summary>手機和電腦會不會同時搶著收成？（v2.7）</summary>
+      <p>不會。登入同一個帳號後，後來開始的那台會繼續，先開始的會自己停下來並寫「已交給…收成」。如果兩台是玩不同的遊戲帳號，兩台都到「⚙ 設定」取消勾選「只留後來開始的那台」。</p></details>
   </section>
 
   <section>
@@ -293,7 +298,21 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
     <div class="log">
 
       <div class="ver latest">
-        <h3>v2.6.1 <span class="date">2026-12-22</span> <span class="badge">最新</span></h3>
+        <h3>v2.7 <span class="date">2026-12-23</span> <span class="badge">最新</span></h3>
+        <p class="sum">用 Discord 登入，手機和電腦同步。</p>
+        <ul>
+          <li>☁️ 新增帳號：用 Discord 登入，只讀取名稱和編號；不登入也能照常使用</li>
+          <li>🔄 收成設定、收成紀錄在電腦和 Android 之間同步，紀錄會合在一起算，同一次收成不會重複算</li>
+          <li>📡 看得到其他裝置現在有沒有在收、下次什麼時候收，也能互相開始／停止，不用掃 QR Code</li>
+          <li>🤝 兩台同時在收時，只留後來開始的那台（可以關掉）</li>
+          <li>🍎 遙控頁面也能登入，iPhone 也看得到所有裝置和總紀錄</li>
+          <li>🗑 可以移除裝置，或一次刪除雲端的帳號和資料</li>
+        </ul>
+        <div class="rels"><a href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/tag/v2.7">查看 v2.7 →</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/download/v2.7/source-code.txt">📄 原始碼 txt</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/archive/refs/tags/v2.7.zip">📦 原始碼 zip</a></div>
+      </div>
+
+      <div class="ver">
+        <h3>v2.6.1 <span class="date">2026-12-22</span></h3>
         <p class="sum">修正金幣讀錯，沒進遊戲時會說清楚。</p>
         <ul>
           <li>💰 修正電腦版用畫面讀金幣會讀錯（例如 337k 讀成 33）：改用遊戲的數字字型比對，讀不準就當作沒讀到，不會亂猜</li>

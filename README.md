@@ -75,6 +75,15 @@
 - **能量提醒**：能量達到設定的百分比時通知你。電腦用瀏覽器通知，Android App 用系統通知；也可以填 Discord Webhook，通知會發到你的頻道（iPhone 建議用這個）。
 - **自動更新**：電腦版開啟時檢查 GitHub 有沒有新版，按「是」會自己下載並更新重開；Android 會提示下載新的 APK。
 
+## ☁️ v2.7：帳號同步
+
+- **用 Discord 登入**（電腦版、Android App 的「連點」分頁，或遙控頁面）：收成設定、收成紀錄、即時狀態會同步，也能互相開始／停止。只要求 `identify` 權限，不登入也能照常使用。
+- **不會同時搶著收**：兩台都在收時，後來開始的那台繼續，先開始的自己停下來。玩不同遊戲帳號的話，可以在「設定」關掉。
+- **不同步的東西**：座標、購買步驟、通知網址、QR Code 金鑰。看實時畫面和點畫面仍要掃 QR Code；網頁面板（書籤、使用者腳本、擴充功能）沒有同步。
+- **伺服器存什麼**：Discord 編號和名稱、裝置名稱、收成設定、最近約 180 天的收成紀錄。Discord 的通行碼用完就作廢、不會存；程式的通行碼只存雜湊。可以在「設定」刪除全部雲端資料。
+- 即時狀態和開始／停止走公共 MQTT 中繼，用帳號的金鑰做 AES-256-GCM 加密。這把金鑰由帳號伺服器產生，和 QR Code 的金鑰是分開的。
+- 伺服器程式在 `server/`（Cloudflare Workers + D1）。自己架的話：把 `wrangler.toml` 的 `database_id` 和 `DISCORD_CLIENT_ID` 換成你自己的，用 `wrangler secret put` 設定 `DISCORD_CLIENT_SECRET`、`KEY_SECRET`，再把網址填進 `crrank_clicker.py` 的 `ACCOUNT_API`、`Cloud.java` 的 `API`、`docs/remote.html` 的 `API`。
+
 ## 🔧 v2.6.1
 
 - **金幣讀得準**（電腦版）：畫面辨識會把 337k 讀成 33。改用遊戲的數字字型（Lilita One，SIL Open Font License 1.1，只內含數字）逐字比對，讀不準就當作沒讀到。

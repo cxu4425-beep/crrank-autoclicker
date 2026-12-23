@@ -680,6 +680,13 @@ public class MainActivity extends Activity {
         ekeep.setText(Engine.fmt(e.budgetKeep));
         emax.setText(Engine.fmt(e.budgetMax));
         cbrot.setChecked(e.buyRotate);
+        keep("buy_offset", eboff);
+        keep("buy_every", ebevery);
+        keep("buy_now", cbnow);
+        keep("budget_on", cbud);
+        keep("budget_keep", ekeep);
+        keep("budget_max", emax);
+        keep("buy_rotate", cbrot);
         renderSteps();
     }
 
@@ -733,6 +740,133 @@ public class MainActivity extends Activity {
     }
 
     // ---------- 分頁 1：定點連點（對應電腦版「電腦連點」） ----------
+    // ---------- ☁ 帳號 ----------
+    private LinearLayout acctBox;
+    private TextView acctTxt;
+    private String acctSig = "";
+    private final java.util.Map<String, TextView> acctDev = new java.util.HashMap<>();
+
+    /** 登入狀態或裝置有變才重畫，不然只換文字 */
+    private void refreshAccount() {
+        if (acctBox == null) return;
+        final Cloud c = e.cloud;
+        java.util.List<Cloud.Dev> ds = c.loggedIn() ? c.list() : new java.util.ArrayList<>();
+        StringBuilder sg = new StringBuilder().append(c.loggedIn()).append(c.code).append(e.acct.getString("acct_name", ""));
+        for (Cloud.Dev d : ds) sg.append('|').append(d.id).append(d.name).append(d.running).append(d.ctl);
+        if (!sg.toString().equals(acctSig)) {
+            acctSig = sg.toString();
+            acctBox.removeAllViews();
+            acctDev.clear();
+            if (!c.code.isEmpty()) {
+                acctBox.addView(label("確認代碼（要和瀏覽器上的一樣）", 14, false));
+                acctBox.addView(label(c.code, 26, true));
+                acctBox.addView(btn("取消", v -> {
+                    c.cancelLogin();
+                    refreshAccount();
+                }));
+            } else if (!c.loggedIn()) {
+                acctBox.addView(primary("用 Discord 登入", C_YEL, v -> acctLogin()));
+                acctBox.addView(hint("只會讀取你的 Discord 名稱和編號，看不到密碼、訊息或伺服器。"));
+            } else {
+                acctBox.addView(label("已登入：" + e.acct.getString("acct_name", ""), 15, true));
+                for (final Cloud.Dev d : ds) {
+                    acctBox.addView(label(d.name, 15, true));
+                    TextView t = hint(d.text);
+                    acctDev.put(d.id, t);
+                    acctBox.addView(t);
+                    Button rm = btn("移除", v -> ask("要把「" + d.name + "」從帳號移除嗎？\n那台會被登出，它的收成紀錄還是留在帳號裡。", "移除", () -> {
+                        try {
+                            c.act("remove", new org.json.JSONObject().put("dev", d.id), err -> {
+                                if (err.isEmpty()) c.kick();
+                                else toast("移除失敗：" + err);
+                            });
+                        } catch (org.json.JSONException ignored) {
+                        }
+                    }));
+                    if (d.ctl) acctBox.addView(row2(btn(d.running ? "■ 停止" : "▶ 開始", v -> c.command(d.id, d.running ? "stop" : "start", err -> {
+                        if (!err.isEmpty()) toast(err);
+                    })), rm));
+                    else acctBox.addView(rm);
+                }
+                if (ds.isEmpty()) acctBox.addView(hint("還沒有其他裝置。在電腦版用同一個 Discord 帳號登入就會出現在這裡。"));
+                acctBox.addView(btn("登出", v -> ask("要登出嗎？\n這台自己的設定和收成紀錄會留著，只是不再同步。", "登出", () -> c.act("logout", null, err -> {
+                    if (err.isEmpty()) c.forget("");
+                    else toast("登出失敗：" + err);
+                }))));
+            }
+        }
+        for (Cloud.Dev d : ds) {
+            TextView t = acctDev.get(d.id);
+            if (t != null && !d.text.contentEquals(t.getText())) t.setText(d.text);
+        }
+        String m = !c.msg.isEmpty() ? c.msg : c.loggedIn() ? (c.online ? "● 同步中" : "連線中…") : "";
+        if (!c.handed.isEmpty() && !e.running) m = (m.isEmpty() ? "" : m + "　") + c.handed;
+        if (!m.contentEquals(acctTxt.getText())) acctTxt.setText(m);
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+    }
+
+    private void ask(String text, String yes, Runnable r) {
+        new AlertDialog.Builder(this).setMessage(text).setPositiveButton(yes, (d, w) -> r.run()).setNegativeButton("取消", null).show();
+    }
+
+    private void acctLogin() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(e.cloud.login())));
+        } catch (Exception ex) {
+            e.cloud.cancelLogin();
+            toast("這支手機打不開瀏覽器");
+        }
+        refreshAccount();
+    }
+
+    /** 可以同步的勾選和欄位（設定分頁沒有自動重讀，要記住才能更新） */
+    private final java.util.Map<String, CheckBox> syncBox = new java.util.HashMap<>();
+    private final java.util.Map<String, EditText> syncText = new java.util.HashMap<>();
+
+    private <T extends View> T keep(String key, T v) {
+        if (v instanceof CheckBox) syncBox.put(key, (CheckBox) v);
+        else syncText.put(key, (EditText) v);
+        return v;
+    }
+
+    /** 別台改了設定 → 只更新那些欄位，不蓋掉正在輸入的其他欄位 */
+    private void showSynced(java.util.Set<String> keys) {
+        java.util.Map<String, Boolean> b = new java.util.HashMap<>();
+        b.put("click_now", e.clickNow);
+        b.put("auto_rate", e.autoRate);
+        b.put("auto_find", e.autoFind);
+        b.put("sched_on", e.schedOn);
+        b.put("sched_mode", e.schedPause);
+        b.put("budget_on", e.budgetOn);
+        b.put("buy_now", e.buyNow);
+        b.put("buy_rotate", e.buyRotate);
+        java.util.Map<String, String> t = new java.util.HashMap<>();
+        t.put("interval", Engine.fmt(e.interval));
+        t.put("jitter", Engine.fmt(e.jitter));
+        t.put("limit", String.valueOf(e.limit));
+        t.put("sched_from", e.schedFrom);
+        t.put("sched_to", e.schedTo);
+        t.put("sched_slow", Engine.fmt(e.schedSlow));
+        t.put("budget_keep", Engine.fmt(e.budgetKeep));
+        t.put("budget_max", Engine.fmt(e.budgetMax));
+        t.put("buy_every", Engine.fmt(e.buyEvery));
+        t.put("buy_offset", Engine.fmt(e.buyOffset));
+        String mode = e.buyMode;
+        for (String k : keys) {
+            if (syncBox.containsKey(k) && b.containsKey(k)) syncBox.get(k).setChecked(b.get(k));
+            else if (syncText.containsKey(k) && t.containsKey(k)) syncText.get(k).setText(t.get(k));
+            else if ("unit".equals(k)) {
+                for (int i = 0; i < Engine.UNITS.length; i++) if (Engine.UNITS[i].equals(e.unit)) sun.setSelection(i);
+            } else if ("buy_mode".equals(k)) {
+                rbRestock.setChecked(!"interval".equals(mode));
+                rbEvery.setChecked("interval".equals(mode));
+            }
+        }
+    }
+
     private View buildClickTab() {
         LinearLayout p = page();
 
@@ -757,7 +891,7 @@ public class MainActivity extends Activity {
             e.autoFind = on;
             e.save();
         });
-        p.addView(cfind);
+        p.addView(keep("auto_find", cfind));
         p.addView(hint("每次收成前先在畫面上找按鈕，按鈕換位置也點得到；停在主選單會自動按「繼續遊戲」；畫面上沒有遊戲就先不點。找不到時才用下面的座標。"));
         ex = num(false);
         ey = num(false);
@@ -778,7 +912,7 @@ public class MainActivity extends Activity {
             e.save();
             refresh();
         });
-        p.addView(ar);
+        p.addView(keep("auto_rate", ar));
         rateTxt = hint("");
         rateTxt.setTextColor(0xFF2A8A4A);
         p.addView(rateTxt);
@@ -822,6 +956,17 @@ public class MainActivity extends Activity {
         p.addView(hint("按開始後 App 會退到背景。遊戲畫面要停在那個位置、不要被擋住。"));
         p.addView(btn("🌐 開啟知識領土網站", v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Engine.GAME_URL)))));
         p.addView(sep());
+
+        if (e.cloud.available()) {
+            p.addView(label("☁ 帳號同步", 16, true));
+            p.addView(hint("用 Discord 登入同一個帳號，手機和電腦的收成設定、紀錄、狀態就會同步。"));
+            acctBox = new LinearLayout(this);
+            acctBox.setOrientation(LinearLayout.VERTICAL);
+            p.addView(acctBox);
+            acctTxt = hint("");
+            p.addView(acctTxt);
+            p.addView(sep());
+        }
 
         p.addView(label("🌙 息屏也收成", 16, true));
         p.addView(hint("螢幕關掉時系統不讓 App 點螢幕，所以息屏期間改用「背景遊戲」直接點網頁上的收成按鈕；"
@@ -1005,7 +1150,7 @@ public class MainActivity extends Activity {
     private static final int C_GOLD = 0xFFB97A00, C_MAT = 0xFF2F6FDE;
     private TextView sumTxt, dayTxt, recentTxt;
     private Chart chart;
-    private int seenRows = -1;
+    private String seenRows = "";
 
     /** 最近 14 天的長條圖，點一下看那一天 */
     private final class Chart extends View {
@@ -1095,10 +1240,20 @@ public class MainActivity extends Activity {
         p.addView(label("🕘 最近收成", 16, true));
         recentTxt = label("", 14, false);
         p.addView(recentTxt);
-        p.addView(btn("🗑 清除紀錄", v -> new AlertDialog.Builder(this).setMessage("確定要清除全部收成紀錄嗎？清掉就救不回來了。")
+        p.addView(btn("🗑 清除紀錄", v -> new AlertDialog.Builder(this).setMessage("確定要清除全部收成紀錄嗎？清掉就救不回來了。"
+                + (e.cloud.loggedIn() ? "\n\n已登入帳號：雲端和所有裝置上的紀錄都會一起清掉。" : ""))
                 .setPositiveButton("清除", (d, w) -> {
-                    e.log.clear();
-                    renderLog();
+                    Cloud.Done done = err -> {
+                        if (!err.isEmpty()) {
+                            toast("沒有清除：" + err);
+                            return;
+                        }
+                        e.log.clear();
+                        renderLog();
+                        e.cloud.kick();
+                    };
+                    if (e.cloud.loggedIn()) e.cloud.act("clear", null, done);
+                    else done.done("");
                 }).setNegativeButton("取消", null).show()));
         return p;
     }
@@ -1110,7 +1265,7 @@ public class MainActivity extends Activity {
     private void renderLog() {
         if (sumTxt == null) return;
         long now = System.currentTimeMillis(), end = Rules.Log.dayStart(now, -1);
-        seenRows = e.log.rows.size();
+        seenRows = e.log.ver();
         sumTxt.setText(sum("今天", e.log.total(Rules.Log.dayStart(now, 0), end)) + "\n"
                 + sum("最近 7 天", e.log.total(Rules.Log.dayStart(now, 6), end)) + "\n" + sum("全部", e.log.total(0, end)));
         chart.d = e.log.days(14, now);
@@ -1120,11 +1275,13 @@ public class MainActivity extends Activity {
         chart.invalidate();
         StringBuilder sb = new StringBuilder();
         java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("MM/dd HH:mm", java.util.Locale.US);
-        synchronized (e.log) {
-            for (int k = e.log.rows.size() - 1, n = 0; k >= 0 && n < 20; k--, n++) {
-                long[] r = e.log.rows.get(k);
+        java.util.List<Rules.Log.Row> all = e.log.allRows();
+        {
+            for (int k = all.size() - 1, n = 0; k >= 0 && n < 20; k--, n++) {
+                long[] r = all.get(k).v;
                 sb.append(n > 0 ? "\n" : "").append(f.format(new java.util.Date(r[0] * 1000))).append("　金幣 +").append(Rules.n(r[1]))
-                        .append("、建材 +").append(Rules.n(r[2]));
+                        .append("、建材 +").append(Rules.n(r[2]))
+                        .append(all.get(k).dev.isEmpty() ? "" : "（" + e.cloud.deviceName(all.get(k).dev) + "）");
             }
         }
         recentTxt.setText(sb.length() == 0 ? "還沒有紀錄，收成一次就會出現。" : sb.toString());
@@ -1157,11 +1314,14 @@ public class MainActivity extends Activity {
     private View buildSetTab() {
         LinearLayout p = page();
         p.addView(label("🕒 收成時段", 16, true));
-        p.addView(flag("只在這段時間正常收成", e.schedOn, on -> e.schedOn = on));
+        p.addView(keep("sched_on", flag("只在這段時間正常收成", e.schedOn, on -> e.schedOn = on)));
         EditText sf = line(e.schedFrom, "08:00"), st = line(e.schedTo, "24:00"), ss = num(true);
         ss.setText(Engine.fmt(e.schedSlow));
+        keep("sched_from", sf);
+        keep("sched_to", st);
+        keep("sched_slow", ss);
         p.addView(row(sf, label("  到  ", 15, false), st));
-        p.addView(flag("其他時間完全暫停（自動購買也暫停）", e.schedPause, on -> e.schedPause = on));
+        p.addView(keep("sched_mode", flag("其他時間完全暫停（自動購買也暫停）", e.schedPause, on -> e.schedPause = on)));
         p.addView(row(label("沒勾時，其他時間每  ", 15, false), ss, label(" 分鐘收一次", 15, false)));
         p.addView(btn("儲存時段", v -> {
             double slow;
@@ -1202,6 +1362,27 @@ public class MainActivity extends Activity {
         p.addView(flag("接著做關機前正在做的事", e.resume, on -> e.resume = on));
         p.addView(hint("手機重新開機、無障礙服務重新啟動後，自動接著收成／購買。遊戲要自己打開；畫面上沒有遊戲時不會亂點。"));
         p.addView(sep());
+
+        if (e.cloud.available()) {
+            p.addView(label("☁ 帳號同步", 16, true));
+            p.addView(hint("在「連點」分頁登入。座標、購買步驟和通知網址每台不一樣，不會同步。"));
+            p.addView(flag("手機和電腦同時在收時，只留後來開始的那台", !"0".equals(e.acct.getString("acct_single", "1")),
+                    on -> e.acct.edit().putString("acct_single", on ? "1" : "0").apply()));
+            p.addView(flag("允許同帳號的其他裝置開始／停止這台的收成", !"0".equals(e.acct.getString("acct_ctl", "1")),
+                    on -> e.acct.edit().putString("acct_ctl", on ? "1" : "0").apply()));
+            p.addView(btn("🗑 刪除雲端帳號和資料", v -> {
+                if (!e.cloud.loggedIn()) {
+                    toast("還沒登入。");
+                    return;
+                }
+                ask("要刪除雲端帳號嗎？\n伺服器上的設定、紀錄和裝置會全部刪掉，不能復原，所有裝置都會登出。\n每台裝置自己的設定和紀錄會留著。", "刪除",
+                        () -> e.cloud.act("delete", null, err -> {
+                            if (err.isEmpty()) e.cloud.forget("帳號已刪除");
+                            else toast("刪除失敗：" + err);
+                        }));
+            }));
+            p.addView(sep());
+        }
 
         p.addView(label("💾 設定備份", 16, true));
         p.addView(hint("包含座標、間隔、購買步驟和存檔、預算、時段。不包含遙控連結、通知網址和收成紀錄。換手機後座標可能要重選。"));
@@ -1276,6 +1457,10 @@ public class MainActivity extends Activity {
         ejit.setText(Engine.fmt(e.jitter));
         elim.setText(String.valueOf(e.limit));
         cnow.setChecked(e.clickNow);
+        keep("click_now", cnow);
+        keep("interval", eiv);
+        keep("jitter", ejit);
+        keep("limit", elim);
         cbub.setChecked(e.showBubble);
         seenPos = e.x + "," + e.y;
         seenIv = Engine.fmt(e.interval) + e.unit;
@@ -1347,6 +1532,12 @@ public class MainActivity extends Activity {
 
     private void refresh() {
         if (go == null) return;
+        refreshAccount();
+        if (!e.synced.isEmpty()) {
+            java.util.Set<String> k = new java.util.HashSet<>(e.synced);
+            e.synced.clear();
+            showSynced(k);
+        }
         status.setText(e.statusText());
         go.setText(e.running ? "■ 停止" : "▶ 開始");
         if (go.getTag() == null || (Boolean) go.getTag() != e.running) {
@@ -1393,7 +1584,7 @@ public class MainActivity extends Activity {
                 renderSteps();
             }
         }
-        if (sumTxt != null && tabs[4].getVisibility() == View.VISIBLE && e.log.rows.size() != seenRows) renderLog();
+        if (sumTxt != null && tabs[4].getVisibility() == View.VISIBLE && !e.log.ver().equals(seenRows)) renderLog();
         String u = e.url();
         if (!u.equals(lastUrl)) {
             lastUrl = u;
@@ -1435,6 +1626,8 @@ public class MainActivity extends Activity {
         super.onResume();
         loadFields();
         loadBuyFields();
+        e.synced.clear();
+        showSynced(new java.util.HashSet<>(java.util.Arrays.asList("auto_find", "auto_rate", "sched_on", "sched_mode", "sched_from", "sched_to", "sched_slow")));
         e.addListener(listener);
         e.h.post(ticker);
     }

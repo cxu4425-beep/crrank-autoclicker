@@ -1,0 +1,11 @@
+name = "crrank-account"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+DISCORD_CLIENT_ID = "1585113938385969214"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "crrank-account"
+database_id = "bf32d4db-d391-4210-8be5-3691914ce2ad"

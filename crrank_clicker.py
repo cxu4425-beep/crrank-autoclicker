@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from tkinter import filedialog, messagebox, ttk
 
 APP_NAME = "CR Rank 自動收成器"
-APP_VERSION = "2.6.1"
+APP_VERSION = "2.7"
 REPO = "cxu4425-beep/crrank-autoclicker"
 GAME_URL = "https://crrank.xpgs25.com/game"
 
@@ -94,7 +94,8 @@ DEFAULTS = {"x": 0, "y": 0, "interval": 60, "unit": "秒", "jitter": 0,
             "alert_on": True, "alert_local": True, "alert_webhook": "", "alert_ntfy": "",
             "sched_on": False, "sched_from": "08:00", "sched_to": "24:00", "sched_mode": "pause", "sched_slow": 60,
             "budget_on": False, "budget_keep": 0, "budget_max": 0,
-            "tray_close": False, "auto_open": True, "auto_update": True}
+            "tray_close": False, "auto_open": True, "auto_update": True,
+            "acct_single": True, "acct_ctl": True}
 NUM_SLOTS = 3
 
 
@@ -2067,6 +2068,8 @@ class HarvestLog:
         self.path = path or os.path.join(os.path.dirname(SETTINGS_FILE), "crrank_harvest_log.jsonl")
         self.lock = threading.Lock()
         self.rows = []
+        self.cloud, self.cloud_ver = {}, 0  # 登入帳號後，其他裝置的紀錄 {裝置: {天: [[時間, 金幣, 建材]…]}}
+        self._all = (None, [])
         old = 0
         cut = time.time() - self.KEEP_DAYS * 86400
         try:
@@ -2115,14 +2118,46 @@ class HarvestLog:
             self.rows = []
             self._rewrite()
 
+    def drop_until(self, t):
+        """刪掉 t（含）以前的紀錄：在別的裝置按了「清除紀錄」。"""
+        with self.lock:
+            keep = [r for r in self.rows if int(r[0]) > t]
+            if len(keep) != len(self.rows):
+                self.rows = keep
+                self._rewrite()
+
+    def set_cloud(self, cloud):
+        with self.lock:
+            self.cloud, self.cloud_ver = cloud, self.cloud_ver + 1
+
+    @property
+    def ver(self):
+        return len(self.rows), self.cloud_ver
+
+    def all_rows(self):
+        """這台＋其他裝置的紀錄，照時間排：(時間, 金幣, 建材, 裝置)，這台的裝置是空字串。同一次收成兩台都記到只算一次。"""
+        with self.lock:
+            if self._all[0] == self.ver:
+                return self._all[1]
+            cut = time.time() - self.KEEP_DAYS * 86400
+            rows = [r + ("",) for r in self.rows]
+            rows += [(float(r[0]), float(r[1]), float(r[2]), dev) for dev, days in self.cloud.items()
+                     for day in days.values() for r in day if r[0] >= cut]
+            rows.sort()
+            out = []
+            for r in rows:
+                if not any(o[3] != r[3] and r[0] - o[0] <= 20 and o[1:3] == r[1:3] for o in out[-4:]):
+                    out.append(r)
+            self._all = (self.ver, out)
+            return out
+
     @staticmethod
     def day_start(now=None, back=0):
         lt = time.localtime(now or time.time())
         return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday - back, 0, 0, 0, 0, 0, -1))
 
     def total(self, since, until=None):
-        with self.lock:
-            r = [x for x in self.rows if x[0] >= since and (until is None or x[0] < until)]
+        r = [x for x in self.all_rows() if x[0] >= since and (until is None or x[0] < until)]
         return sum(x[1] for x in r), sum(x[2] for x in r), len(r)
 
     def days(self, n=14, now=None):
@@ -2741,7 +2776,7 @@ class RemoteLink:
         self.watch_until = 0.0
         self.hq_until = 0.0
         self.last_tap = ""
-        self.stats, self.stats_at, self.stats_n = {}, 0.0, -1
+        self.stats, self.stats_at, self.stats_n = {}, 0.0, None
         self.seen = {}
         self.stop_evt = threading.Event()
         self.kick = threading.Event()
@@ -2851,8 +2886,8 @@ class RemoteLink:
             st["rate"] = "還沒讀到遊戲" if a.s.get("auto_rate") else "自動判斷已關閉"
         st["note"] = a.note if st["running"] else ""
         st["alert"] = a.alerts.text if a.alerts.active and st["running"] else ""
-        if time.time() - self.stats_at > 10 or self.stats_n != len(a.log.rows):
-            self.stats, self.stats_at, self.stats_n = a.log.summary(), time.time(), len(a.log.rows)
+        if time.time() - self.stats_at > 10 or self.stats_n != a.log.ver:
+            self.stats, self.stats_at, self.stats_n = a.log.summary(), time.time(), a.log.ver
         st["stats"] = self.stats
         return st
 
@@ -2926,6 +2961,419 @@ class RemoteLink:
         threading.Thread(target=click_at, args=(x, y, True), daemon=True).start()
         self.last_tap = f"已在電腦點擊 ({x}, {y}) {time.strftime('%H:%M:%S')}"
         self.watch_until = max(self.watch_until, time.time() + 20)
+
+
+# ---------- ☁ 帳號：用 Discord 登入，手機和電腦同步 ----------
+ACCOUNT_API = "https://crrank-account.cxu4425.workers.dev"  # 帳號伺服器網址（server/worker.js 部署後填上）；空的就不顯示登入
+SYNC_KEYS = ("interval", "unit", "jitter", "limit", "click_now", "auto_rate", "auto_find",
+             "sched_on", "sched_from", "sched_to", "sched_mode", "sched_slow", "budget_on", "budget_keep", "budget_max",
+             "buy_mode", "buy_every", "buy_offset", "buy_now", "buy_rotate")  # 座標、購買步驟、通知網址不同步
+KIND_ICON = {"pc": "💻", "android": "📱", "web": "🌐"}
+
+
+def login_code(ch):
+    return f"{int(ch[:12], 16) % 1000000:06d}"
+
+
+class ApiError(Exception):
+    def __init__(self, status, text):
+        super().__init__(text)
+        self.status = status
+
+
+class Account:
+    """帳號同步：設定和收成紀錄經帳號伺服器；「誰在收、開始／停止」經加密的 MQTT，馬上就到。"""
+    PEER_SEC = 75      # 這麼久沒有消息就當作離線
+    PULL_SEC = 600     # 沒有任何改變時，多久問一次伺服器
+
+    def __init__(self, app):
+        self.app, self.s = app, app.s
+        if not re.fullmatch(r"[0-9a-f]{16}", str(self.s.get("acct_dev", ""))):
+            self.s["acct_dev"] = secrets.token_hex(8)
+        self.dev = self.s["acct_dev"]
+        self.path = os.path.join(os.path.dirname(SETTINGS_FILE), "crrank_cloud.json")
+        self.lock = threading.RLock()
+        self.kick = threading.Event()
+        self.mkick = threading.Event()
+        self.quit_evt = threading.Event()
+        self.login_evt = None     # 正在登入：設定這個事件就取消
+        self.code = ""
+        self.msg = ""
+        self.devices, self.peers, self.seen = [], {}, {}
+        self.chan = None          # (頻道, 金鑰)
+        self.online = False
+        self.known = {}           # 上次和伺服器一致的設定 {名稱: [值, 時間]}
+        self.pending = set()
+        self._reset_cache()
+        if self.logged_in:
+            self._load_cache()
+
+    @property
+    def logged_in(self):
+        return bool(ACCOUNT_API and self.s.get("acct_token"))
+
+    # --- 存檔 ---
+    def _reset_cache(self):
+        self.since, self.up, self.cleared = 0, {}, None
+        self.known, self.pending = {}, set()
+
+    def _load_cache(self):
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                d = json.load(f)
+            cloud = {str(dev): {int(k): [[float(x) for x in r[:3]] for r in v] for k, v in days.items()} for dev, days in d["cloud"].items()}
+            up = {int(k): int(v) for k, v in d["up"].items()}
+            known = {k: [v[0], int(v[1])] for k, v in d["known"].items() if k in SYNC_KEYS}
+            self.since, self.cleared, self.devices = int(d["since"]), int(d["cleared"]), list(d["devices"])
+            self.up, self.known = up, known
+            self.app.log.set_cloud(cloud)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+            self._reset_cache()  # 壞掉或沒有 → 全部重新下載
+
+    def _save_cache(self):
+        try:
+            tmp = self.path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"since": self.since, "cleared": self.cleared or 0, "up": self.up, "devices": self.devices,
+                           "known": {k: v for k, v in self.known.items() if k not in self.pending}, "cloud": self.app.log.cloud}, f, ensure_ascii=False)
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+    # --- 連線 ---
+    def call(self, path, body=None, token=None, timeout=20):
+        import urllib.error
+        import urllib.request
+        h = {"Content-Type": "application/json", "User-Agent": "CRRank-AutoHarvest"}
+        if token:
+            h["Authorization"] = "Bearer " + token
+        req = urllib.request.Request(ACCOUNT_API + "/api/" + path, data=json.dumps(body or {}).encode("utf-8"), headers=h, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as ex:
+            try:
+                text = json.loads(ex.read().decode("utf-8"))["error"]
+            except Exception:
+                text = f"伺服器回應 {ex.code}"
+            raise ApiError(ex.code, text)
+
+    # --- 登入、登出 ---
+    def login(self):
+        """開瀏覽器登入 Discord，等使用者在網頁上按確認。"""
+        self.cancel_login()
+        import hashlib
+        v = _b64u(secrets.token_bytes(32))
+        ch = hashlib.sha256(v.encode()).hexdigest()
+        self.code, self.msg = login_code(ch), "在瀏覽器登入 Discord，代碼一樣就按確認"
+        self.login_evt = evt = threading.Event()
+        name = os.environ.get("COMPUTERNAME") or socket.gethostname() or "電腦"
+        webbrowser.open(f"{ACCOUNT_API}/login?" + urllib.parse.urlencode({"c": ch, "d": self.dev, "k": "pc", "n": name}))
+        threading.Thread(target=self._wait_login, args=(v, evt), daemon=True).start()
+
+    def cancel_login(self):
+        if self.login_evt:
+            self.login_evt.set()
+        self.login_evt, self.code, self.msg = None, "", ""
+
+    def _wait_login(self, v, evt):
+        end = time.time() + 600
+        while time.time() < end and not evt.wait(2.5):
+            try:
+                r = self.call("poll", {"v": v})
+            except Exception:
+                continue  # 網路斷一下 → 再問
+            if r.get("token") and not evt.is_set():
+                with self.lock:
+                    self._reset_cache()
+                    self.app.log.set_cloud({})
+                    self.s["acct_token"], self.s["acct_name"] = r["token"], str(r.get("name", ""))[:40]
+                    save_settings(self.s)
+                self.login_evt, self.code, self.msg = None, "", ""
+                self.start()
+                self.kick.set()
+                return
+        if not evt.is_set():
+            self.login_evt, self.code, self.msg = None, "", "登入逾時，請再按一次"
+
+    def forget(self, msg=""):
+        """這台登出：雲端的紀錄從畫面上拿掉，這台自己的紀錄留著。"""
+        with self.lock:
+            self.s["acct_token"] = ""
+            save_settings(self.s)
+            self._reset_cache()
+            self.devices, self.peers, self.chan, self.msg = [], {}, None, msg
+            self.app.log.set_cloud({})
+            try:
+                os.remove(self.path)
+            except OSError:
+                pass
+        self.mkick.set()
+        self.app.root.after(0, self.app.refresh_log)
+
+    def act(self, path, done, body=None):
+        """在背景呼叫一個 API；done(錯誤文字或 "") 在主執行緒執行。"""
+        tok = self.s.get("acct_token")
+
+        def work():
+            err = ""
+            try:
+                self.call(path, body, tok)
+                self.send({"t": "N"})  # 叫其他裝置重新同步
+            except ApiError as ex:
+                err = "" if ex.status == 401 and path == "logout" else str(ex)
+            except Exception:
+                err = "連不上帳號伺服器，請檢查網路。"
+            self.app.root.after(0, lambda: done(err))
+        threading.Thread(target=work, daemon=True).start()
+
+    # --- 設定和紀錄 ---
+    def start(self):
+        if self.logged_in and not getattr(self, "th", None):
+            self.th = threading.Thread(target=self._run, daemon=True)
+            self.th.start()
+            threading.Thread(target=self._run_live, daemon=True).start()
+
+    def _diff(self):
+        """這台有沒有還沒上傳的改變。"""
+        first = self.cleared is None
+        for k in SYNC_KEYS:
+            if k in self.s and (k not in self.known or self.known[k][0] != self.s[k]):
+                # 第一次登入：帳號裡已經有的設定優先，沒有的才用這台的
+                ts = 1 if first else max(int(time.time() * 1000), self.known.get(k, [0, 0])[1] + 1)
+                self.known[k] = [self.s[k], ts]
+                self.pending.add(k)
+        days = {}
+        with self.app.log.lock:
+            for t, g, m in self.app.log.rows:
+                days.setdefault(int(t // 86400), []).append([int(t), int(round(g)), int(round(m))])
+        oldest = int(time.time() // 86400) - HarvestLog.KEEP_DAYS
+        return [(d, r) for d, r in sorted(days.items(), reverse=True) if d >= oldest and self.up.get(d) != len(r)]
+
+    def _run(self):
+        last, fail = 0.0, 0
+        while not self.quit_evt.is_set():
+            kicked = self.kick.wait(3)
+            self.kick.clear()
+            if not self.logged_in:
+                last = 0.0
+                continue
+            try:
+                with self.lock:
+                    days = self._diff()
+                wait = min(600, 15 * 2 ** fail) if fail else (5 if days or self.pending else self.PULL_SEC)
+                if time.time() - last < wait and not (kicked and not fail):
+                    continue
+                last = time.time()
+                self.sync(days[:40])
+                fail = 0
+                self.msg = ""
+                if len(days) > 40:
+                    self.kick.set()
+            except ApiError as ex:
+                fail = min(fail + 1, 6)
+                if ex.status == 401:
+                    self.forget("這台已經登出了，要同步請再登入一次")
+                else:
+                    self.msg = f"同步失敗：{ex}"
+            except Exception:
+                fail = min(fail + 1, 6)
+                self.msg = "連不上帳號伺服器，等一下會自己再試"
+
+    def sync(self, days=()):
+        with self.lock:
+            tok, sent = self.s.get("acct_token"), {k: list(self.known[k]) for k in self.pending}
+            since = self.since
+        r = self.call("sync", {"since": since, "settings": sent, "days": [[d, rows] for d, rows in days]}, tok)
+        with self.lock:
+            if self.s.get("acct_token") != tok:
+                return  # 同步到一半登出了
+            first = self.cleared is None
+            cloud = {} if r["full"] else {k: dict(v) for k, v in self.app.log.cloud.items()}
+            changed = bool(r["days"]) or r["full"]
+            for dev, day, rows in r["days"]:
+                cloud.setdefault(str(dev), {})[int(day)] = [[float(x) for x in row[:3]] for row in rows]
+            if not first and r["cleared"] > self.cleared:
+                self.app.log.drop_until(r["cleared"])
+                cloud = {k: {d: [x for x in rows if int(x[0]) > r["cleared"]] for d, rows in v.items()} for k, v in cloud.items()}
+                changed = True
+                self.up = {}
+            else:
+                self.up.update({d: len(rows) for d, rows in days})
+            for k, v in sent.items():
+                if self.known.get(k) == v:
+                    self.pending.discard(k)
+            self.since, self.cleared, self.devices = int(r["rev"]), int(r["cleared"]), list(r["devices"])
+            self.s["acct_name"] = str(r["name"])[:40]
+            if changed:
+                self.app.log.set_cloud(cloud)
+            chan = (r["topic"], r["key"])
+            if chan != self.chan:
+                self.chan, self.peers = chan, {}
+                self.mkick.set()
+        if sent or days:
+            self.send({"t": "N"})  # 叫其他裝置來拿
+        self.app.root.after(0, lambda: self._apply(r["settings"], changed))
+
+    def _apply(self, remote, log_changed):
+        """（主執行緒）把別台改的設定放進來；這台剛改、還沒上傳的不動。"""
+        good = {}
+        with self.lock:
+            for k, x in remote.items():
+                if k not in SYNC_KEYS or k in self.pending or (k in self.known and self.s.get(k) != self.known[k][0]):
+                    continue
+                try:
+                    v = BACKUP_KEYS[k](x[0])
+                    self.known[k] = [v, int(x[1])]
+                except (ValueError, TypeError, IndexError):
+                    continue
+                if self.s.get(k) != v:
+                    self.s[k] = good[k] = v
+            if good:
+                save_settings(self.s)
+            if remote or log_changed:
+                self._save_cache()
+        if good:
+            self.app.show_synced(good)
+        if log_changed:
+            self.app.refresh_log()
+
+    # --- 即時狀態、開始／停止（MQTT，內容用帳號的金鑰加密） ---
+    def _aes(self):
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        return AESGCM(_unb64u(self.chan[1]))
+
+    def send(self, o):
+        mq, chan = getattr(self, "mq", None), self.chan
+        if not mq or not mq.alive or not chan:
+            return False
+        o = dict(o, ts=int(time.time() * 1000), n=secrets.token_hex(8), **{"from": self.dev})
+        n = secrets.token_bytes(12)
+        try:
+            mq.publish("crrank/a1/" + chan[0], n + self._aes().encrypt(n, json.dumps(o, ensure_ascii=False).encode(), b"crrank-a1"))
+            return True
+        except Exception:
+            mq.close()
+            return False
+
+    def status(self):
+        a = self.app
+        run = a.clicker.running
+        return {"t": "S", "name": os.environ.get("COMPUTERNAME") or "電腦", "kind": "pc", "ver": APP_VERSION, "running": run,
+                "next": int(a.clicker.next_at * 1000) if run else 0, "count": a.clicker.count, "note": a.note if run else "",
+                "alert": a.alerts.text if a.alerts.active and run else "", "started": int(self.s.get("acct_started") or 0) if run else 0,
+                "ctl": bool(self.s.get("acct_ctl", True))}
+
+    def _run_live(self):
+        wait = 3
+        while not self.quit_evt.is_set():
+            chan = self.chan
+            if not self.logged_in or not chan:
+                self.mkick.wait(5)
+                self.mkick.clear()
+                continue
+            mq = None
+            try:
+                mq = MiniMQTT(*REMOTE_BROKERS[0], self._on_msg)
+                mq.connect()
+                self.mq = mq
+                mq.subscribe("crrank/a1/" + chan[0])
+                threading.Thread(target=mq.loop, daemon=True).start()
+                self.online, wait = True, 3
+                self.send({"t": "Q"})  # 問大家現在的狀態
+                self.kick.set()        # 斷線時可能漏了改變
+                last, sig = 0.0, None
+                while mq.alive and self.chan == chan and not self.quit_evt.is_set():
+                    st = self.status()
+                    cur = tuple(st.items())
+                    if cur != sig and time.time() - last > 1 or time.time() - last > 30 or self.ask:
+                        self.ask, last, sig = False, time.time(), cur
+                        self.send(st)
+                    mq.ping_if_due()
+                    self.mkick.wait(0.5)
+                    self.mkick.clear()
+            except Exception:
+                pass
+            self.online = False
+            if mq:
+                mq.close()
+            if self.chan == chan:
+                self.quit_evt.wait(wait)
+                wait = min(60, wait * 2)
+
+    ask = False
+
+    def _on_msg(self, topic, payload):
+        try:
+            o = json.loads(self._aes().decrypt(payload[:12], payload[12:], b"crrank-a1").decode("utf-8"))
+            src, t, now = str(o["from"]), o.get("t"), time.time()
+            ts, nonce = o["ts"] / 1000.0, str(o["n"])
+            if src == self.dev or abs(now - ts) > 300 or nonce in self.seen:
+                return
+        except Exception:
+            return
+        self.seen = {k: v for k, v in self.seen.items() if now - v < 600}
+        self.seen[nonce] = now
+        if t == "S":
+            if ts >= self.peers.get(src, {}).get("ts", 0) / 1000.0:
+                self.peers[src] = dict(o, rx=now)
+                self._one_only(src, o)
+        elif t == "Q":  # 有裝置剛連上：告訴它這台的狀態，也看看它帶來什麼新東西
+            self.ask = True
+            self.mkick.set()
+            self.kick.set()
+        elif t == "N":
+            self.kick.set()
+        elif t == "C" and o.get("to") == self.dev and self.s.get("acct_ctl", True):
+            if o.get("cmd") == "start":
+                self.app.root.after(0, self.app.start)
+            elif o.get("cmd") == "stop":
+                self.app.root.after(0, self.app.stop)
+
+    def _one_only(self, src, o):
+        """兩台同時在收 → 後來開始的那台繼續，先開始的停下來。"""
+        if not (self.s.get("acct_single", True) and o.get("running") and self.app.clicker.running):
+            return
+        mine, his = (int(self.s.get("acct_started") or 0), self.dev), (int(o.get("started") or 0), src)
+        if his > mine:
+            name = str(o.get("name") or "另一台")[:30]
+
+            def f():
+                if self.app.clicker.running and (int(self.s.get("acct_started") or 0), self.dev) < his:
+                    self.app.stop()
+                    self.handed = f"已交給「{name}」收成"
+            self.app.root.after(0, f)
+        else:
+            self.ask = True  # 讓對方知道這台比較晚開始
+            self.mkick.set()
+
+    handed = ""
+
+    def rows(self):
+        """其他裝置：[(編號, 圖示＋名稱, 狀態文字, 有沒有在收, 能不能控制)]。只看網頁的不列。"""
+        out, now = [], time.time()
+        for d in self.devices:
+            if d.get("id") == self.dev or d.get("kind") == "web":
+                continue
+            p = self.peers.get(d["id"])
+            nm = f"{KIND_ICON.get(d.get('kind'), '•')} {str(d.get('name'))[:24]}"
+            if not p or now - p["rx"] > self.PEER_SEC:
+                out.append((d["id"], nm, "離線", False, False))
+                continue
+            run = bool(p.get("running"))
+            left = max(0, int(p.get("next", 0) / 1000 - now))
+            txt = "已停止" if not run else ("⚠️ " + str(p["alert"])[:60] if p.get("alert") else str(p.get("note") or "")[:60]
+                                            or "執行中 · 下次 " + (f"{left // 60} 分 {left % 60:02d} 秒" if left >= 120 else f"{left} 秒"))
+            out.append((d["id"], nm, txt, run, bool(p.get("ctl", True))))
+        return out
+
+    def stop(self):
+        self.quit_evt.set()
+        self.cancel_login()
+        self.kick.set()
+        self.mkick.set()
+        if getattr(self, "mq", None):
+            self.mq.close()
 
 
 # ---------- 介面外觀 ----------
@@ -3269,6 +3717,7 @@ class App:
         self.last_ok_t = 0.0         # 上一次確定有收到的時間
         self.ext_harvest = None      # 擴充功能回報的收成 (時間, 金幣, 建材)
         self.log = HarvestLog()
+        self.acct = Account(self)
         self.tray = None
         self.alerts = Alerts(self.s, self.local_notify)
         self.rate_lock = threading.Lock()
@@ -3298,6 +3747,7 @@ class App:
         self.draw_remote_qr()
         if self.s.get("remote_on", True):
             self.remote.start()
+        self.acct.start()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.root.bind("<Unmap>", self.on_unmap)
         self.start_tray()
@@ -3563,6 +4013,7 @@ class App:
         lbl(c, "提示：這個模式會移動真的滑鼠，遊戲畫面要露出來。你在用電腦時會等你停一下再點（可以在「⚙ 設定」改）。", "Muted.TLabel",
             wraplength=WRAP(), justify="left").pack(anchor="w")
         RoundBtn(c, text="🌐 開啟知識領土網站", command=lambda: webbrowser.open(GAME_URL)).pack(fill="x", pady=(8, 0))
+        self.build_account(pc)
 
         # ---- 背景模式 ----
         c = card(pc, "🌙 背景模式", "遊戲不用放在前台：用面板直接點網頁上的按鈕，分頁放背景、被蓋住都會繼續跑。")
@@ -3614,6 +4065,88 @@ class App:
         c = card(ph, "📁 檔案")
         RoundBtn(c, text="📁 匯出手機用檔案（腳本、書籤、說明）", command=self.export).pack(fill="x")
         RoundBtn(c, text="在電腦瀏覽器開啟手機頁", command=lambda: webbrowser.open(self.url)).pack(fill="x", pady=(6, 0))
+
+    # ----- ☁ 帳號 -----
+    def build_account(self, f):
+        self.acct_sig = None
+        if not ACCOUNT_API:
+            return
+        c = card(f, "☁ 帳號同步", "用 Discord 登入同一個帳號，手機和電腦的收成設定、紀錄、狀態就會同步。")
+        self.acct_box = tk.Frame(c, bg=PAL["card"])
+        self.acct_box.pack(fill="x")
+        self.acct_lbl = lbl(c, "", "Muted.TLabel", wraplength=WRAP(), justify="left")
+        self.acct_lbl.pack(anchor="w", pady=(6, 0))
+        self.refresh_account()
+
+    def refresh_account(self):
+        """每秒看一次：登入狀態或裝置有變才重畫，不然只換文字。"""
+        if not ACCOUNT_API:
+            return
+        a, box = self.acct, self.acct_box
+        rows = a.rows() if a.logged_in else []
+        sig = (a.logged_in, a.code, self.s.get("acct_name"), tuple((r[0], r[1], r[3], r[4]) for r in rows))
+        if sig != self.acct_sig:
+            self.acct_sig, self.acct_txt = sig, {}
+            for w in box.winfo_children():
+                w.destroy()
+            if a.code:
+                lbl(box, "確認代碼（要和瀏覽器上的一樣）").pack(anchor="w")
+                lbl(box, a.code, "Info.TLabel", font=(FONT, 20, "bold")).pack(anchor="w")
+                RoundBtn(box, text="取消", command=lambda: (a.cancel_login(), self.refresh_account())).pack(fill="x", pady=(6, 0))
+            elif not a.logged_in:
+                RoundBtn(box, text="用 Discord 登入", kind="accent", command=lambda: (a.login(), self.refresh_account())).pack(fill="x")
+                lbl(box, "只會讀取你的 Discord 名稱和編號，看不到密碼、訊息或伺服器。", "Muted.TLabel", wraplength=WRAP(), justify="left").pack(anchor="w", pady=(4, 0))
+            else:
+                r = row(box)
+                lbl(r, f"已登入：{self.s.get('acct_name', '')}", "Bold.TLabel").pack(side="left")
+                RoundBtn(r, text="登出", small=True, command=self.acct_logout).pack(side="right")
+                for dev, nm, txt, run, ctl in rows:
+                    r = row(box)
+                    RoundBtn(r, text="✕", small=True, command=lambda d=dev, n=nm: self.acct_remove(d, n)).pack(side="right", padx=(6, 0))
+                    if ctl:
+                        RoundBtn(r, text="■ 停止" if run else "▶ 開始", small=True, command=lambda d=dev, x=run: self.acct_cmd(d, "stop" if x else "start")).pack(side="right")
+                    t = tk.Frame(r, bg=PAL["card"])
+                    t.pack(side="left", fill="x", expand=True)
+                    lbl(t, nm, "Bold.TLabel").pack(anchor="w")
+                    self.acct_txt[dev] = lbl(t, txt, "Muted.TLabel", wraplength=int(270 * UI_K), justify="left")
+                    self.acct_txt[dev].pack(anchor="w")
+                if not rows:
+                    lbl(box, "還沒有其他裝置。在手機 App 用同一個 Discord 帳號登入就會出現在這裡。", "Muted.TLabel", wraplength=WRAP(), justify="left").pack(anchor="w")
+        for dev, nm, txt, run, ctl in rows:
+            if self.acct_txt[dev].cget("text") != txt:
+                self.acct_txt[dev].config(text=txt)
+        live = "" if not a.logged_in or a.msg else ("● 同步中" if a.online else "連線中…")
+        msg = "　".join(x for x in (a.msg, live, a.handed if not self.clicker.running else "") if x)
+        if self.acct_lbl.cget("text") != msg:
+            self.acct_lbl.config(text=msg)
+
+    def acct_cmd(self, dev, cmd):
+        if not self.acct.send({"t": "C", "to": dev, "cmd": cmd}):
+            messagebox.showinfo(APP_NAME, "還沒連上，等一下再試。")
+
+    def acct_logout(self):
+        if messagebox.askyesno(APP_NAME, "要登出嗎？\n這台自己的設定和收成紀錄會留著，只是不再同步。"):
+            self.acct.act("logout", lambda err: messagebox.showerror(APP_NAME, "登出失敗：" + err) if err else self.acct.forget())
+
+    def acct_remove(self, dev, name):
+        if messagebox.askyesno(APP_NAME, f"要把「{name}」從帳號移除嗎？\n那台會被登出，它的收成紀錄還是留在帳號裡。"):
+            self.acct.act("remove", lambda err: messagebox.showerror(APP_NAME, "移除失敗：" + err) if err else self.acct.kick.set(), {"dev": dev})
+
+    def acct_delete(self):
+        if messagebox.askyesno(APP_NAME, "要刪除雲端帳號嗎？\n伺服器上的設定、紀錄和裝置會全部刪掉，不能復原，所有裝置都會登出。\n每台裝置自己的設定和紀錄會留著。", icon="warning", default="no"):
+            self.acct.act("delete", lambda err: messagebox.showerror(APP_NAME, "刪除失敗：" + err) if err else self.acct.forget("帳號已刪除"))
+
+    def show_synced(self, d):
+        """別台改了設定 → 只更新有變的欄位。"""
+        names = {"interval": "viv", "unit": "vun", "jitter": "vjit", "limit": "vlim", "click_now": "vnow", "auto_rate": "vauto_rate",
+                 "auto_find": "vfind", "buy_mode": "vbmode", "buy_offset": "vboff", "buy_every": "vbevery", "buy_now": "vbnow",
+                 "buy_rotate": "vrot", "budget_on": "vbud", "budget_keep": "vkeep", "budget_max": "vmaxb", "sched_mode": "vsm"}
+        for k, v in d.items():
+            var = getattr(self, names[k]) if k in names else self.setvars.get(k)
+            if var is not None:
+                var.set(v)
+        if "auto_rate" in d:
+            self.refresh_rate_lbl()
 
     # ----- 🌍 遠端遙控 -----
     def set_remote(self):
@@ -3979,8 +4512,11 @@ class App:
         save_settings(self.s)
         return True
 
-    def start(self):
+    def start(self, resume=False):
         if self.collect():
+            if not self.clicker.running and not (resume and self.s.get("acct_started")):
+                self.s["acct_started"] = int(time.time() * 1000)  # 兩台都在收時，後來開始的那台繼續
+            self.acct.handed = ""
             self.clicker.count = 0
             self.alerts.fail = 0
             self.clicker.start()
@@ -4002,7 +4538,7 @@ class App:
             webbrowser.open(GAME_URL)
         delay = 25000 if autostart else 500  # 剛開機：等瀏覽器和遊戲載入
         if self.s.get("was_running"):
-            self.root.after(delay, lambda: self.clicker.running or self.start())
+            self.root.after(delay, lambda: self.clicker.running or self.start(resume=True))
         if self.s.get("was_buying"):
             self.root.after(delay + 5000, lambda: self.buyer.running or self.toggle_buy())
 
@@ -4097,10 +4633,10 @@ class App:
         self.chart_lbl = lbl(c, "", "Muted.TLabel")
         self.chart_lbl.pack(anchor="w")
         c = card(f, "🕘 最近收成")
-        tv = ttk.Treeview(c, columns=("t", "g", "m"), show="headings", height=8, selectmode="none")
-        for col, t, w in (("t", "時間", 170), ("g", "金幣", 110), ("m", "建材", 110)):
+        tv = ttk.Treeview(c, columns=("t", "g", "m", "d"), show="headings", height=8, selectmode="none")
+        for col, t, w in (("t", "時間", 150), ("g", "金幣", 90), ("m", "建材", 90), ("d", "裝置", 110)):
             tv.heading(col, text=t)
-            tv.column(col, width=int(w * UI_K), anchor="w" if col == "t" else "e", stretch=True)
+            tv.column(col, width=int(w * UI_K), anchor="e" if col in "gm" else "w", stretch=True)
         tv.pack(fill="x")
         self.log_tv = tv
         r = row(c, (8, 0))
@@ -4117,8 +4653,10 @@ class App:
             b.config(text=f"📦 {int(m):,}")
             c.config(text=f"收成 {n} 次")
         self.log_tv.delete(*self.log_tv.get_children())
-        for t, g, m in sorted(self.log.rows)[-50:][::-1]:
-            self.log_tv.insert("", "end", values=(time.strftime("%m/%d %H:%M:%S", time.localtime(t)), f"+{int(g):,}", f"+{int(m):,}"))
+        names = {d.get("id"): str(d.get("name"))[:24] for d in self.acct.devices}
+        for t, g, m, dev in self.log.all_rows()[-50:][::-1]:
+            self.log_tv.insert("", "end", values=(time.strftime("%m/%d %H:%M:%S", time.localtime(t)), f"+{int(g):,}", f"+{int(m):,}",
+                                                  names.get(dev, "其他裝置") if dev else "這台"))
         self.log_day = time.strftime("%Y%m%d")
         self.draw_chart()
 
@@ -4185,14 +4723,24 @@ class App:
             return
         with open(path, "w", encoding="utf-8-sig", newline="") as fh:
             fh.write("時間,金幣,建材\r\n")
-            for t, g, m in sorted(self.log.rows):
+            rows = self.log.all_rows()
+            for t, g, m, _ in rows:
                 fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(t))},{int(g)},{int(m)}\r\n")
-        messagebox.showinfo(APP_NAME, f"已匯出 {len(self.log.rows)} 筆紀錄。")
+        messagebox.showinfo(APP_NAME, f"已匯出 {len(rows)} 筆紀錄。")
 
     def clear_log(self):
-        if self.log.rows and messagebox.askyesno(APP_NAME, f"確定要清除全部 {len(self.log.rows)} 筆收成紀錄嗎？這個動作不能復原。"):
+        n, cloud = len(self.log.all_rows()), self.acct.logged_in
+        if not n or not messagebox.askyesno(APP_NAME, f"確定要清除全部 {n} 筆收成紀錄嗎？這個動作不能復原。"
+                                            + ("\n\n已登入帳號：雲端和所有裝置上的紀錄都會一起清掉。" if cloud else "")):
+            return
+
+        def done(err=""):
+            if err:
+                return messagebox.showerror(APP_NAME, "沒有清除：" + err)
             self.log.clear()
             self.refresh_log()
+            self.acct.kick.set()
+        self.acct.act("clear", done) if cloud else done()
 
     # ----- ⚙ 設定 -----
     def build_set_tab(self, f):
@@ -4272,6 +4820,12 @@ class App:
         ttk.Checkbutton(c, text="開機時自動啟動，並接著做關掉前正在做的事", variable=self.vauto, command=self.set_autostart).pack(anchor="w", pady=(6, 0))
         flag(c, "auto_open", "自動啟動時，沒開遊戲就順便打開知識領土")
         RoundBtn(c, text="⬇ 現在收到右下角", command=self.hide).pack(fill="x", pady=(8, 0))
+
+        if ACCOUNT_API:
+            c = card(f, "☁ 帳號同步", "在「🖱 連點」分頁登入。座標、購買步驟和通知網址每台不一樣，不會同步。")
+            flag(c, "acct_single", "手機和電腦同時在收時，只留後來開始的那台")
+            flag(c, "acct_ctl", "允許同帳號的其他裝置開始／停止這台的收成")
+            RoundBtn(c, text="🗑 刪除雲端帳號和資料", command=lambda: self.acct_delete() if self.acct.logged_in else messagebox.showinfo(APP_NAME, "還沒登入。")).pack(fill="x", pady=(8, 0))
 
         c = card(f, "💾 設定備份", "包含座標、間隔、購買步驟和存檔、預算、時段。不包含遙控連結和收成紀錄。")
         r = row(c)
@@ -4836,6 +5390,9 @@ class App:
         if getattr(self, "log_day", "") != time.strftime("%Y%m%d"):  # 過了半夜 → 「今天」重新算
             self.refresh_log()
         self.bstatus.config(text=self.buyer.status())
+        if int(time.time()) != getattr(self, "acct_tick", 0):
+            self.acct_tick = int(time.time())
+            self.refresh_account()
         if hasattr(self, "remote"):
             watching = time.time() < self.remote.watch_until
             rt = ("● " + self.remote.state + ("　📺 手機正在看畫面" if watching else "")) if self.s.get("remote_on", True) else "已關閉"
@@ -4870,6 +5427,7 @@ class App:
     def quit(self, silent=False):
         if hasattr(self, "remote"):
             self.remote.stop()
+        self.acct.stop()
         self.clicker.stop()
         self.buyer.stop()
         if not silent and self.bg.running() and messagebox.askyesno(APP_NAME, "要一起關掉背景遊戲視窗嗎？\n（選「否」視窗會留著，面板繼續跑，但重新整理後就不會自動放回面板）"):

@@ -85,6 +85,183 @@ public final class Engine {
         for (int i = 0; i < 11; i++) sb.append(a.charAt(r.nextInt(a.length())));
         token = sb.toString();
         loadBuy();
+        acct = c.getSharedPreferences("account", Context.MODE_PRIVATE);
+        cloud = new Cloud(new CloudHost());
+    }
+
+    // ---------- ☁ 帳號同步 ----------
+    public final Cloud cloud;
+    /** 登入資料另外放，不跟著系統備份搬到別支手機（不然兩支會變成同一台裝置） */
+    public final SharedPreferences acct;
+    /** 別台改過的設定：畫面看到有東西就更新那些欄位，再清空 */
+    public final java.util.Set<String> synced = new java.util.HashSet<>();
+
+    private final class CloudHost implements Cloud.Host {
+        @Override
+        public String get(String k) {
+            return acct.getString(k, "");
+        }
+
+        @Override
+        public void put(String k, String v) {
+            acct.edit().putString(k, v).apply();
+        }
+
+        @Override
+        public java.util.Map<String, Object> settings() {
+            java.util.Map<String, Object> m = new java.util.HashMap<>();
+            m.put("interval", interval);
+            m.put("unit", unit);
+            m.put("jitter", jitter);
+            m.put("limit", limit);
+            m.put("click_now", clickNow);
+            m.put("auto_rate", autoRate);
+            m.put("auto_find", autoFind);
+            m.put("sched_on", schedOn);
+            m.put("sched_from", schedFrom);
+            m.put("sched_to", schedTo);
+            m.put("sched_mode", schedPause ? "pause" : "slow");
+            m.put("sched_slow", schedSlow);
+            m.put("budget_on", budgetOn);
+            m.put("budget_keep", budgetKeep);
+            m.put("budget_max", budgetMax);
+            m.put("buy_mode", buyMode);
+            m.put("buy_every", buyEvery);
+            m.put("buy_offset", buyOffset);
+            m.put("buy_now", buyNow);
+            m.put("buy_rotate", buyRotate);
+            return m;
+        }
+
+        private double num(Object v, double lo, double hi) {
+            double d = v instanceof Number ? ((Number) v).doubleValue() : Double.NaN;
+            if (!(d >= lo && d <= hi)) throw new IllegalArgumentException();
+            return d;
+        }
+
+        private String one(Object v, String... ok) {
+            for (String s : ok) if (s.equals(v)) return s;
+            throw new IllegalArgumentException();
+        }
+
+        private String hm(Object v) {
+            if (!(v instanceof String) || Rules.hm((String) v) < 0) throw new IllegalArgumentException();
+            return ((String) v).trim();
+        }
+
+        private void set(String k, Object v) {
+            switch (k) {
+                case "interval": interval = num(v, 0.1, 1e6); break;
+                case "unit": unit = one(v, UNITS); break;
+                case "jitter": jitter = num(v, 0, 1e5); break;
+                case "limit": limit = (int) num(v, 0, 1e9); break;
+                case "click_now": clickNow = (Boolean) v; break;
+                case "auto_rate": autoRate = (Boolean) v; break;
+                case "auto_find": autoFind = (Boolean) v; break;
+                case "sched_on": schedOn = (Boolean) v; break;
+                case "sched_from": schedFrom = hm(v); break;
+                case "sched_to": schedTo = hm(v); break;
+                case "sched_mode": schedPause = "pause".equals(one(v, "pause", "slow")); break;
+                case "sched_slow": schedSlow = num(v, 1, 1440); break;
+                case "budget_on": budgetOn = (Boolean) v; break;
+                case "budget_keep": budgetKeep = num(v, 0, 1e12); break;
+                case "budget_max": budgetMax = num(v, 0, 1e12); break;
+                case "buy_mode": buyMode = one(v, "restock", "interval"); break;
+                case "buy_every": buyEvery = num(v, 0.1, 1e6); break;
+                case "buy_offset": buyOffset = num(v, 0, 1e5); break;
+                case "buy_now": buyNow = (Boolean) v; break;
+                case "buy_rotate": buyRotate = (Boolean) v; break;
+                default: throw new IllegalArgumentException();
+            }
+        }
+
+        @Override
+        public java.util.Set<String> apply(java.util.Map<String, Object> m) {
+            java.util.Set<String> ok = new java.util.HashSet<>();
+            java.util.Map<String, Object> old = settings();
+            boolean ch = false;
+            for (java.util.Map.Entry<String, Object> x : m.entrySet()) {
+                try {
+                    set(x.getKey(), x.getValue());
+                    ok.add(x.getKey());
+                    if (!Cloud.same(old.get(x.getKey()), x.getValue())) {
+                        synced.add(x.getKey());
+                        ch = true;
+                    }
+                } catch (IllegalArgumentException | ClassCastException ignored) {   // 看不懂的值不收
+                }
+            }
+            if (ch) {
+                save();
+                saveBuy();
+            }
+            return ok;
+        }
+
+        @Override
+        public Rules.Log log() {
+            return log;
+        }
+
+        @Override
+        public java.io.File cache() {
+            return new java.io.File(ctx.getFilesDir(), "cloud.json");
+        }
+
+        @Override
+        public String name() {
+            return android.os.Build.MODEL;
+        }
+
+        @Override
+        public String ver() {
+            return appVersion();
+        }
+
+        @Override
+        public boolean running() {
+            return running;
+        }
+
+        @Override
+        public long nextAt() {
+            return nextAt;
+        }
+
+        @Override
+        public int count() {
+            return count;
+        }
+
+        @Override
+        public String note() {
+            return waitingScreen ? "等螢幕解鎖後補點" : note;
+        }
+
+        @Override
+        public String alert() {
+            return alerts.active != null ? alerts.text : "";
+        }
+
+        @Override
+        public void start() {
+            Engine.this.start();
+        }
+
+        @Override
+        public void stop() {
+            Engine.this.stop();
+        }
+
+        @Override
+        public void ui(Runnable r) {
+            h.post(r);
+        }
+
+        @Override
+        public void changed() {
+            Engine.this.changed();
+        }
     }
 
     private void loadPrefs() {
@@ -295,7 +472,12 @@ public final class Engine {
     }
 
     public void start() {
+        start(false);
+    }
+
+    private void start(boolean again) {
         if (running) return;
+        cloud.markStart(again);   // 兩台都在收時，後來開始的那台繼續
         count = 0;
         note = "";
         alerts.reset();
@@ -306,7 +488,7 @@ public final class Engine {
     /** 服務重新啟動（例如手機重開機）後，接著做之前正在做的事 */
     public void resumeJobs() {
         if (!resume) return;
-        if (sp.getBoolean("was_running", false)) start();
+        if (sp.getBoolean("was_running", false)) start(true);
         if (sp.getBoolean("was_buying", false)) buyStart();
     }
 
@@ -879,6 +1061,7 @@ public final class Engine {
     // ---------- 區網伺服器 ----------
     public synchronized void startServer() {
         Remote.get(this).start();  // 🌍 遠端遙控（不用同一個 Wi-Fi）
+        cloud.start();
         if (server != null) return;
         server = new WebServer(this);
         server.start();

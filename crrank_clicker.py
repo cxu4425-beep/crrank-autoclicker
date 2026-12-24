@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from tkinter import filedialog, messagebox, ttk
 
 APP_NAME = "CR Rank 自動收成器"
-APP_VERSION = "2.8"
+APP_VERSION = "2.8.1"
 REPO = "cxu4425-beep/crrank-autoclicker"
 GAME_URL = "https://crrank.xpgs25.com/game"
 
@@ -1246,7 +1246,7 @@ def _bar_lines(img, pattern):
     """讀遊戲最上面那一排：先照原大小讀，沒有想找的字再放大讀。"""
     lines = _ocr_lines(img.crop((0, 0, img.width, max(60, int(img.height * 0.3)))))
     if not _find_words(lines, pattern):
-        big = _ocr_lines_2x(img.crop((0, 0, img.width, min(img.height, max(70, int(img.height * 0.1))))))
+        big = _ocr_lines_2x(img.crop((0, 0, img.width, min(img.height, max(70, int(img.height * 0.1), min(int(img.height * 0.2), 270))))))
         if _find_words(big, pattern):
             return big
     return lines
@@ -1964,6 +1964,7 @@ class ButtonFinder:
         self.scale = {}      # {圖片: 上次的縮放}
         self.score = 0.0     # 最近一次找到的吻合度
         self._cache = {}
+        self.part = 0.13     # 上次在視窗最上面多少的範圍裡找到
 
     def _img(self, b64):
         if b64 not in self._cache:
@@ -2012,13 +2013,15 @@ class ButtonFinder:
                 if r:
                     self.score = r[0]
                     return r[1]
-            top = img.crop((0, 0, img.width, min(img.height, max(80, int(img.height * 0.13)))))
-            for b in (self.s.get("btn_learn"), BTN_IMG):
-                if b and self._img(b):
-                    r = self._search(top, b, self._img(b), self.OK, self._yellow)
-                    if r:
-                        self.score = r[0]
-                        return r[1]
+            # 一般分頁上面還有分頁列和網址列，視窗不高時按鈕會在 13% 以下 → 再找到 30%
+            for part in sorted((0.13, 0.3), key=lambda p: p != self.part):
+                top = img.crop((0, 0, img.width, min(img.height, max(80, int(img.height * part)))))
+                for b in (self.s.get("btn_learn"), BTN_IMG):
+                    if b and self._img(b):
+                        r = self._search(top, b, self._img(b), self.OK, self._yellow)
+                        if r:
+                            self.score, self.part = r[0], part
+                            return r[1]
         except Exception:
             pass  # 圖片比對出問題就用文字辨識
         return None

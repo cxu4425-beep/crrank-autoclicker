@@ -139,7 +139,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
 <main class="wrap">
   <div class="hero">
     <div>
-      <span class="pill">目前版本 <b id="cur-ver">v2.8.1</b> · 免費、開源</span>
+      <span class="pill">目前版本 <b id="cur-ver">v2.8.2</b> · 免費、開源</span>
       <h1>知識領土的<span class="hl">自動收成</span>小幫手</h1>
       <p class="lead">定時幫你點「收成」、補貨時自動買商店的東西。電腦、Android、iPhone 都能用，設定一次就能一直掛著。</p>
       <div class="dl">
@@ -305,7 +305,19 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
     <div class="log">
 
       <div class="ver latest">
-        <h3>v2.8.1 <span class="date">2026-12-24</span> <span class="badge">最新</span></h3>
+        <h3>v2.8.2 <span class="date">2026-12-25</span> <span class="badge">最新</span></h3>
+        <p class="sum">自動購買的商品清單會自己更新，新商品不會再漏掉。</p>
+        <ul>
+          <li>🛒 展開面板的「自動購買」就自動讀取最新商品；自己打開商店、每次自動購買時也會順便更新</li>
+          <li>🆕 新商品會標「新」，照「地形／道具」分開，後面顯示金幣價格</li>
+          <li>⏰ 修正「每次補貨後買」：地形 5 分鐘、道具 30 分鐘補一次，以前會跟著道具等 30 分鐘而漏買地形</li>
+          <li>⚠️ 這是網頁面板的更新（擴充功能、書籤、使用者腳本、Android「內建遊戲」）。有裝擴充功能的話，更新後請到 chrome://extensions 按「重新載入」。電腦版的「購買步驟」是點固定位置，商店加了新商品後位置會變，請重新選</li>
+        </ul>
+        <div class="rels"><a href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/tag/v2.8.2">查看 v2.8.2 →</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/download/v2.8.2/source-code.txt">📄 原始碼 txt</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/archive/refs/tags/v2.8.2.zip">📦 原始碼 zip</a></div>
+      </div>
+
+      <div class="ver">
+        <h3>v2.8.1 <span class="date">2026-12-24</span></h3>
         <p class="sum">修正一般瀏覽器分頁裡找不到「收成」按鈕。</p>
         <ul>
           <li>🔍 在一般 Chrome／Edge 分頁玩、視窗沒有很高時，「收成」會被網址列擠到搜尋範圍外而找不到；現在找得到了（電腦版）</li>

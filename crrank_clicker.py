@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from tkinter import filedialog, messagebox, ttk
 
 APP_NAME = "CR Rank 自動收成器"
-APP_VERSION = "2.8.1"
+APP_VERSION = "2.8.2"
 REPO = "cxu4425-beep/crrank-autoclicker"
 GAME_URL = "https://crrank.xpgs25.com/game"
 
@@ -197,8 +197,8 @@ p.innerHTML='<div data-h style="font-weight:bold;cursor:move;user-select:none;di
 '<button data-go style="width:100%;margin-top:4px;padding:7px;font-size:15px;font-weight:bold;border:0;border-radius:8px;background:#ffc93c;color:#222">開始</button>'+
 '<div data-s style="font-size:12px;opacity:.85;margin-top:4px">未開始</div>'+
 '<div style="border-top:1px solid #3a4052;margin-top:6px;padding-top:4px"><div data-bt style="font-weight:bold;cursor:pointer;user-select:none">&#128722; 自動購買 <span data-ba>&#9662;</span></div>'+
-'<div data-bb style="display:none"><div data-bl style="max-height:150px;overflow:auto;font-size:13px;margin:2px 0"></div>'+
-'<button data-br style="font-size:13px">讀取商品</button> <button data-b1 style="font-size:13px">立即買一次</button><br>'+
+'<div data-bb style="display:none"><div data-bl style="max-height:min(45vh,300px);overflow:auto;font-size:13px;margin:2px 0"></div>'+
+'<button data-br style="font-size:13px">更新商品</button> <button data-b1 style="font-size:13px">立即買一次</button><br>'+
 '<label><input type="radio" name="cracb" value="restock"> 每次補貨後買</label><br>'+
 '<label><input type="radio" name="cracb" value="min"> 每 <input data-bm type="number" min="1" style="width:52px;font-size:14px"> 分鐘檢查</label><br>'+
 '<div title="買之前會看價格和目前金幣，超過就不買；0＝不限制">至少留 <input data-kp type="number" min="0" style="width:78px;font-size:13px"> 金幣<br>每輪最多花 <input data-mb type="number" min="0" style="width:78px;font-size:13px"></div>'+
@@ -232,7 +232,7 @@ function doClick(){
 if(c.mode=='auto'){var b=findBtn();if(b){var tx=b.textContent.trim();b.click();n++;last='已收成 '+tx;return true;}else{last='目前沒有可收成';}}
 else{var x=c.x*innerWidth/100,y=c.y*innerHeight/100;p.style.visibility='hidden';var el=document.elementFromPoint(x,y);p.style.visibility='';if(el){fire(el,x,y);n++;last='已點位置';return true;}else last='位置沒有元素';}
 return false;}
-function num(s){s=String(s).replace(/,/g,'').trim();var k=1;if(/[kK]$/.test(s)){k=1e3;s=s.slice(0,-1);}else if(/[mM]$/.test(s)){k=1e6;s=s.slice(0,-1);}else if(/萬$/.test(s)){k=1e4;s=s.slice(0,-1);}return (parseFloat(s)||0)*k;}
+function num(s){s=String(s).replace(/,/g,'').trim();var k=1;if(/[kK]$/.test(s)){k=1e3;s=s.slice(0,-1);}else if(/[mM]$/.test(s)){k=1e6;s=s.slice(0,-1);}else if(/[bB]$/.test(s)){k=1e9;s=s.slice(0,-1);}else if(/萬$/.test(s)){k=1e4;s=s.slice(0,-1);}return (parseFloat(s)||0)*k;}
 function resInfo(kw){var el=document.querySelector('[title^="'+kw+'・每小時產出"]');if(!el)return null;var a=/每小時產出\s*([\d,.]+[kKmM萬]?)/.exec(el.title),b=/累積到\s*([\d,.]+[kKmM萬]?)/.exec(el.title);return a&&b?{rate:num(a[1]),cap:num(b[1])}:null;}
 function pendingNow(){var b=findBtn();if(!b)return [0,0];var m=/\+\s*([\d,.]+[kKmM萬]?)\s*\/\s*([\d,.]+[kKmM萬]?)/.exec(b.textContent);return m?[num(m[1]),num(m[2])]:[0,0];}
 var smartWho='';
@@ -259,7 +259,8 @@ hd.addEventListener('pointerdown',function(e){if(e.target.closest&&e.target.clos
 hd.addEventListener('pointermove',function(e){if(!dr)return;c.px=e.clientX-dx;c.py=e.clientY-dy;place();});
 hd.addEventListener('pointerup',function(){dr=false;save();});
 if(!c.buy)c.buy=[];if(!c.items)c.items=[];if(!c.bmode)c.bmode='restock';if(!c.bmin)c.bmin=10;
-var B={on:false,t:null,busy:false,log:'',next:0,at:0};
+if(!c.info||typeof c.info!='object')c.info={};
+var B={nw:{},auto:false,on:false,t:null,busy:false,log:'',next:0,at:0};
 function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
 function waitFor(fn,ms){return new Promise(function(res){try{if(fn()){res(true);return;}}catch(e){}var done=false,tm=null;
 var ob=new MutationObserver(function(){try{if(!done&&fn()){done=true;ob.disconnect();clearTimeout(tm);res(true);}}catch(e){}});
@@ -273,35 +274,50 @@ async function openShop(){await ensureGame();var d=shopDlg();if(d){await waitFor
 await waitFor(function(){return shopDlg()||byText('[role=tab]','商店');},6000);if(!shopDlg()){var t=byText('[role=tab]','商店');if(t){t.click();await waitFor(shopDlg,6000);}}if(!shopDlg())return null;await waitFor(shopReady,8000);return{opened:true};}
 function shopReady(){var d=shopDlg();return !!d&&(cards().length>0||/暫停營業|沒有商品/.test(d.textContent));}
 function closeShop(){var d=shopDlg();if(!d)return;var x=d.querySelector('button[title^="關閉"],button[aria-label^="關閉"]');if(x)x.click();}
-function cards(){var d=shopDlg(),out=[];if(!d)return out;var bs=d.querySelectorAll('button');for(var i=0;i<bs.length;i++){if(bs[i].textContent.trim()!='購買')continue;var li=bs[i].closest('li');if(!li)continue;var im=li.firstElementChild&&li.firstElementChild.getAttribute('title'),q=li.querySelector('p');var nm=im||'';if(!nm&&q){for(var j=0;j<q.childNodes.length;j++){if(q.childNodes[j].nodeType==3)nm+=q.childNodes[j].textContent;}}nm=nm.trim();var pc=li.querySelector('svg.lucide-coins'),pt=pc&&pc.parentElement.textContent.trim();var m=/庫存\s*[×x]\s*(\d+)/.exec(li.textContent);if(nm)out.push({name:nm,btn:bs[i],stock:m?+m[1]:1,price:pt&&/^[\d,.]+[kKmM萬]?$/.test(pt)?num(pt):null});}return out;}
-function goldNow(){var e=document.querySelector('[title^="金幣・每小時產出"]');var m=e&&/^\s*([\d,.]+)([kKmM萬]?)/.exec(e.innerText||e.textContent||'');if(!m)return null;var v=num(m[1]+m[2]),u=m[2]?num('1'+m[2]):0,d=(m[1].split('.')[1]||'').length;return v-(u?u/Math.pow(10,d)/2:0);}
+function cards(){var d=shopDlg(),out=[];if(!d)return out;var bs=d.querySelectorAll('button');for(var i=0;i<bs.length;i++){if(bs[i].textContent.trim()!='購買')continue;var li=bs[i].closest('li');if(!li)continue;var im=li.firstElementChild&&li.firstElementChild.getAttribute('title'),q=li.querySelector('p');var nm=im||'';if(!nm&&q){for(var j=0;j<q.childNodes.length;j++){if(q.childNodes[j].nodeType==3)nm+=q.childNodes[j].textContent;}}nm=nm.trim();var pc=li.querySelector('svg.lucide-coins'),pt=pc&&pc.parentElement.textContent.trim();var m=/庫存\s*[×x]\s*(\d+)/.exec(li.textContent);if(nm)out.push({name:nm,btn:bs[i],stock:m?+m[1]:1,pt:pt||'',price:pt&&/^[\d,.]+[kKmMbB萬]?$/.test(pt)?num(pt):null});}return out;}
+function goldNow(){var e=document.querySelector('[title^="金幣・每小時產出"]');var m=e&&/^\s*([\d,.]+)([kKmMbB萬]?)/.exec(e.innerText||e.textContent||'');if(!m)return null;var v=num(m[1]+m[2]),u=m[2]?num('1'+m[2]):0,d=(m[1].split('.')[1]||'').length;return v-(u?u/Math.pow(10,d)/2:0);}
 function budgetOk(price,spent){if(!c.keep&&!c.maxb)return true;if(price===null){B.why='讀不到價格，為了不超過預算先不買';return false;}
 if(c.maxb&&spent+price>c.maxb){B.why='這一輪已花 '+spent+'，再買會超過上限 '+c.maxb;return false;}
 if(c.keep){var g=goldNow();if(g===null||g-price<c.keep){B.why=g===null?'讀不到金幣，先不買':'再買會低於要保留的 '+c.keep+' 金幣';return false;}}return true;}
 async function ensureGame(){var b=document.querySelector('[data-testid="menu-continue"]')||byText('button','繼續遊戲');if(!b)return;b.click();await waitFor(function(){return !document.querySelector('[data-testid="menu-continue"]')&&!byText('button','繼續遊戲');},6000);await sleep(500);}
 function findCard(nm){var cs=cards();for(var i=0;i<cs.length;i++){if(cs[i].name==nm)return cs[i];}return null;}
+function catTabs(){var d=shopDlg(),l=d&&(d.querySelector('[role=tablist][aria-label="商店分類"]')||d.querySelectorAll('[role=tablist]')[1]);return l?l.querySelectorAll('[role=tab]'):[];}
+function catNow(){var a=catTabs();for(var i=0;i<a.length;i++)if(tabSel(a[i]))return a[i].textContent.trim();return '';}
 async function eachCat(fn){var d=shopDlg();var tl=d&&(d.querySelector('[role=tablist][aria-label="商店分類"]')||d.querySelectorAll('[role=tablist]')[1]);var n=tl?tl.querySelectorAll('[role=tab]').length:0;if(!n){await fn();return;}
 for(var i=0;i<n;i++){d=shopDlg();if(!d)return;tl=d.querySelector('[role=tablist][aria-label="商店分類"]')||d.querySelectorAll('[role=tablist]')[1];if(!tl)return;var tb=tl.querySelectorAll('[role=tab]')[i];var was=tabSel(tb);tb.click();
 await waitFor(function(){var dd=shopDlg();var ll=dd&&(dd.querySelector('[role=tablist][aria-label="商店分類"]')||dd.querySelectorAll('[role=tablist]')[1]);var t2=ll&&ll.querySelectorAll('[role=tab]')[i];return !t2||tabSel(t2)||(was&&t2);},5000);
 await waitFor(shopReady,6000);await fn();}}
 function restockAt(){var d=shopDlg();var m=d&&/下次補貨\s*(\d+(?::\d+)+)/.exec(d.textContent);if(!m)return 0;var s=0,a=m[1].split(':');for(var i=0;i<a.length;i++)s=s*60+(+a[i]);return Date.now()+s*1000+5000;}
-async function buyRun(){if(B.busy||(typeof X!='undefined'&&X.busy))return;B.busy=true;B.why='';var spent=0;bupd();var got=[];try{var o=await openShop();if(!o){B.log='打不開商店（先關掉其他視窗）';return;}
-await eachCat(async function(){var cs=cards();for(var i=0;i<cs.length;i++){var nm=cs[i].name;if(c.buy.indexOf(nm)<0)continue;var k=0,cap=Math.max(1,cs[i].stock);
+/* 商店清單：遊戲會一直加新商品，所以每次看到商店都順便更新（新的標「新」） */
+function absorb(cs,cat){var ch=false,had=c.items.length>0;for(var i=0;i<cs.length;i++){var nm=cs[i].name,o=c.info[nm];
+if(c.items.indexOf(nm)<0){var at=-1;for(var j=0;j<c.items.length;j++)if((c.info[c.items[j]]||{}).c==cat)at=j;if(at<0)c.items.push(nm);else c.items.splice(at+1,0,nm);if(had)B.nw[nm]=1;ch=true;}
+if(!o||o.p!=cs[i].pt||o.c!=cat){c.info[nm]={p:cs[i].pt,c:cat};ch=true;}}
+if(ch){save();renderList();}return ch;}
+function newN(){var k=0;for(var x in B.nw)k++;return k;}
+async function buyRun(){if(B.busy||(typeof X!='undefined'&&X.busy))return;B.busy=true;B.why='';var spent=0,ra=[],rb=[];bupd();var got=[];try{var o=await openShop();if(!o){B.log='打不開商店（先關掉其他視窗）';return;}
+await eachCat(async function(){var cs=cards(),r=restockAt(),want=false;absorb(cs,catNow());for(var i=0;i<cs.length;i++){var nm=cs[i].name;if(c.buy.indexOf(nm)<0)continue;want=true;var k=0,cap=Math.max(1,cs[i].stock);
 while(k<cap){var cd=findCard(nm);if(!cd||cd.btn.disabled||!budgetOk(cd.price,spent))break;var before=stockText(nm);cd.btn.click();k++;spent+=cd.price||0;
-await waitFor(function(){var s=stockText(nm);return s!=before&&!/\|true$/.test(s)||s=='gone'||(s!=before&&!/庫存/.test(s));},10000);}if(k)got.push(nm+' ×'+k);}});
-B.next=restockAt();if(o.opened)closeShop();B.log=(got.length?'買到 '+got.join('、')+(spent?'（'+spent+' 金幣）':''):B.why?'':'沒有可買的（缺貨或已買完）')+(B.why?(got.length?' · ':'')+B.why:'');}
+await waitFor(function(){var s=stockText(nm);return s!=before&&!/\|true$/.test(s)||s=='gone'||(s!=before&&!/庫存/.test(s));},10000);}if(k)got.push(nm+' ×'+k);}if(r)(want?ra:rb).push(r);});
+B.next=(ra.length||rb.length)?Math.min.apply(null,ra.length?ra:rb):0;  /* 地形 5 分鐘、道具 30 分鐘補一次：照有勾選的分類裡最快的 */
+if(o.opened)closeShop();B.log=(got.length?'買到 '+got.join('、')+(spent?'（'+spent+' 金幣）':''):B.why?'':'沒有可買的（缺貨或已買完）')+(B.why?(got.length?' · ':'')+B.why:'');}
 catch(e){B.log='錯誤：'+e.message;}finally{B.busy=false;bupd();}}
-async function scanItems(){if(B.busy)return;B.busy=true;B.log='讀取中…';bupd();try{var o=await openShop();if(!o){B.log='打不開商店';return;}var names=[];
-await eachCat(async function(){var cs=cards();for(var i=0;i<cs.length;i++)if(names.indexOf(cs[i].name)<0)names.push(cs[i].name);});
-B.next=restockAt();if(o.opened)closeShop();if(names.length){c.items=names;save();}B.log='讀到 '+names.length+' 樣商品';}catch(e){B.log='錯誤：'+e.message;}finally{B.busy=false;renderList();bupd();}}
-function renderList(){var l=q('data-bl');l.innerHTML='';if(!c.items.length){l.textContent='按「讀取商品」載入商店清單';return;}
-c.items.forEach(function(nm){var lb=document.createElement('label');lb.style.display='block';var cb=document.createElement('input');cb.type='checkbox';cb.checked=c.buy.indexOf(nm)>=0;
-cb.onchange=function(){var i=c.buy.indexOf(nm);if(cb.checked&&i<0)c.buy.push(nm);if(!cb.checked&&i>=0)c.buy.splice(i,1);save();};lb.appendChild(cb);lb.appendChild(document.createTextNode(' '+nm));l.appendChild(lb);});}
+async function scanItems(){if(B.busy||(typeof X!='undefined'&&X.busy))return;B.busy=true;B.log='讀取中…';bupd();try{var o=await openShop();if(!o){B.log='打不開商店（先關掉其他視窗）';return;}var names=[],cats=[],had=c.items.length>0;
+await eachCat(async function(){var cs=cards(),ct=catNow();if(cs.length&&cats.indexOf(ct)<0)cats.push(ct);for(var i=0;i<cs.length;i++)if(names.indexOf(cs[i].name)<0){names.push(cs[i].name);if(had&&c.items.indexOf(cs[i].name)<0)B.nw[cs[i].name]=1;c.info[cs[i].name]={p:cs[i].pt,c:ct};}});
+if(o.opened)closeShop();if(names.length){c.items.forEach(function(nm){if(names.indexOf(nm)<0){var ic=(c.info[nm]||{}).c;if(c.buy.indexOf(nm)>=0||(ic&&cats.indexOf(ic)<0)){names.push(nm);if(!ic||cats.indexOf(ic)>=0)c.info[nm]={p:'',c:'現在沒賣'};}else delete c.info[nm];}});c.items=names;save();}
+var nn=newN();B.log='讀到 '+names.length+' 樣商品'+(nn?'，新的 '+nn+' 樣':'');}catch(e){B.log='錯誤：'+e.message;}finally{B.busy=false;renderList();bupd();}}
+function renderList(){var l=q('data-bl'),top=l.scrollTop,last=null;l.innerHTML='';if(!c.items.length){l.textContent='按「更新商品」載入商店清單';return;}
+c.items.forEach(function(nm){var o=c.info[nm]||{};if((o.c||'')!=(last||'')){var h=document.createElement('div');h.textContent=o.c||'其他';h.style.cssText='font-size:12px;opacity:.65;margin-top:3px';l.appendChild(h);last=o.c;}
+var lb=document.createElement('label');lb.style.cssText='display:flex;align-items:center;gap:5px';var cb=document.createElement('input');cb.type='checkbox';cb.checked=c.buy.indexOf(nm)>=0;
+cb.onchange=function(){var i=c.buy.indexOf(nm);if(cb.checked&&i<0)c.buy.push(nm);if(!cb.checked&&i>=0)c.buy.splice(i,1);save();};lb.appendChild(cb);
+var a=document.createElement('span');a.style.flex='1';a.textContent=nm;lb.appendChild(a);
+if(B.nw[nm]){var w=document.createElement('span');w.textContent='新';w.style.cssText='font-size:11px;background:#ffc93c;color:#222;border-radius:5px;padding:0 4px;line-height:16px';lb.appendChild(w);}
+if(o.p){var g=document.createElement('span');g.textContent=o.p;g.title='金幣價格';g.style.cssText='font-size:12px;opacity:.7';lb.appendChild(g);}l.appendChild(lb);});l.scrollTop=top;}
+setInterval(function(){try{if(!B.busy&&shopDlg())absorb(cards(),catNow());}catch(e){}},3000);
 function bsched(){clearTimeout(B.t);if(!B.on)return;var ms=(c.bmode=='restock'&&B.next>Date.now())?B.next-Date.now():c.bmin*60000;B.at=Date.now()+ms;
 B.t=setTimeout(function(){buyRun().then(bsched);},ms);bupd();}
 function bupd(){var g=q('data-bg');g.textContent=B.on?'停止自動購買':'開始自動購買';g.style.background=B.on?'#ff6b6b':'#8fd3ff';
 var s=Math.max(0,Math.ceil((B.at-Date.now())/1000));q('data-bs').textContent=(B.busy?'購買中…':B.on?'執行中 · 下次 '+Math.floor(s/60)+':'+('0'+s%60).slice(-2):'已停止')+(B.log?' · '+B.log:'');}
-q('data-bt').onclick=function(){var bb=q('data-bb'),o=bb.style.display=='none';bb.style.display=o?'':'none';q('data-ba').innerHTML=o?'&#9652;':'&#9662;';};
+q('data-bt').onclick=function(){var bb=q('data-bb'),o=bb.style.display=='none';bb.style.display=o?'':'none';q('data-ba').innerHTML=o?'&#9652;':'&#9662;';if(o&&!B.auto&&!B.on){B.auto=true;scanItems();}};
 q('data-br').onclick=scanItems;q('data-b1').onclick=function(){buyRun();};
 var bm=q('data-bm');bm.value=c.bmin;bm.onchange=function(){c.bmin=Math.max(1,parseFloat(bm.value)||10);bm.value=c.bmin;save();if(B.on)bsched();};
 var brs=p.querySelectorAll('input[name=cracb]');for(var bi=0;bi<brs.length;bi++){(function(r){r.checked=r.value==c.bmode;r.onchange=function(){c.bmode=r.value;save();if(B.on)bsched();};})(brs[bi]);}

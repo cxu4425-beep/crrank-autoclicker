@@ -8,7 +8,7 @@ var t=null,tick=null,n=0,next=0,last='';
 var p=document.createElement('div');
 p.style.cssText='position:fixed;z-index:2147483647;background:#1e2230;color:#fff;font:14px sans-serif;padding:10px;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.45);width:220px;max-height:85vh;overflow:auto;touch-action:none;line-height:1.7';
 p.innerHTML='<div data-h style="font-weight:bold;cursor:move;user-select:none;display:flex;align-items:center;gap:4px;min-height:34px">'+
-'<span style="flex:1;white-space:nowrap">&#9776; 自動收成 <span data-ms style="font-size:12px"></span> <span data-vl style="font-weight:normal;font-size:11px;opacity:.6">v2.8.2</span></span>'+
+'<span style="flex:1;white-space:nowrap">&#9776; 自動收成 <span data-ms style="font-size:12px"></span> <span data-vl style="font-weight:normal;font-size:11px;opacity:.6">v2.8.3</span></span>'+
 '<span data-hb data-mn title="收起（繼續執行）" style="cursor:pointer;font-size:18px;line-height:1;padding:10px 14px;border-radius:8px;background:#2d3346">&#8211;</span>'+
 '<span data-hb data-x title="關閉（停止全部）" style="cursor:pointer;font-size:18px;line-height:1;padding:10px 14px;border-radius:8px;background:#3a2d36">&#10005;</span></div>'+
 '<div data-body>'+
@@ -88,7 +88,6 @@ function waitFor(fn,ms){return new Promise(function(res){try{if(fn()){res(true);
 var ob=new MutationObserver(function(){try{if(!done&&fn()){done=true;ob.disconnect();clearTimeout(tm);res(true);}}catch(e){}});
 ob.observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});
 tm=setTimeout(function(){if(!done){done=true;ob.disconnect();var v=false;try{v=!!fn();}catch(e){}res(v);}},ms||8000);});}
-function stockText(nm){var cd=findCard(nm);if(!cd)return 'gone';var li=cd.btn.closest('li');return (li?li.textContent:'')+'|'+cd.btn.disabled;}
 function tabSel(t){return t&&t.getAttribute('aria-selected')=='true';}
 function shopDlg(){var ds=document.querySelectorAll('[role=dialog]');for(var i=0;i<ds.length;i++){var h=ds[i].querySelector('h1,h2,h3');if(h&&h.textContent.trim()=='商店')return ds[i];}return null;}
 function byText(sel,txt,root){var a=(root||document).querySelectorAll(sel);for(var i=0;i<a.length;i++){if(!p.contains(a[i])&&a[i].textContent.trim().indexOf(txt)==0)return a[i];}return null;}
@@ -96,7 +95,7 @@ async function openShop(){await ensureGame();var d=shopDlg();if(d){await waitFor
 await waitFor(function(){return shopDlg()||byText('[role=tab]','商店');},6000);if(!shopDlg()){var t=byText('[role=tab]','商店');if(t){t.click();await waitFor(shopDlg,6000);}}if(!shopDlg())return null;await waitFor(shopReady,8000);return{opened:true};}
 function shopReady(){var d=shopDlg();return !!d&&(cards().length>0||/暫停營業|沒有商品/.test(d.textContent));}
 function closeShop(){var d=shopDlg();if(!d)return;var x=d.querySelector('button[title^="關閉"],button[aria-label^="關閉"]');if(x)x.click();}
-function cards(){var d=shopDlg(),out=[];if(!d)return out;var bs=d.querySelectorAll('button');for(var i=0;i<bs.length;i++){if(bs[i].textContent.trim()!='購買')continue;var li=bs[i].closest('li');if(!li)continue;var im=li.firstElementChild&&li.firstElementChild.getAttribute('title'),q=li.querySelector('p');var nm=im||'';if(!nm&&q){for(var j=0;j<q.childNodes.length;j++){if(q.childNodes[j].nodeType==3)nm+=q.childNodes[j].textContent;}}nm=nm.trim();var pc=li.querySelector('svg.lucide-coins'),pt=pc&&pc.parentElement.textContent.trim();var m=/庫存\s*[×x]\s*(\d+)/.exec(li.textContent);if(nm)out.push({name:nm,btn:bs[i],stock:m?+m[1]:1,pt:pt||'',price:pt&&/^[\d,.]+[kKmMbB萬]?$/.test(pt)?num(pt):null});}return out;}
+function cards(){var d=shopDlg(),out=[];if(!d)return out;var bs=d.querySelectorAll('li button');for(var i=0;i<bs.length;i++){var bt=bs[i].textContent.trim(),pd=bs[i].disabled&&(bt==''||/^購買.+/.test(bt));if(bt!='購買'&&!pd)continue;var li=bs[i].closest('li');var im=li.firstElementChild&&li.firstElementChild.getAttribute('title'),q=li.querySelector('p');var nm=im||'';if(!nm&&q){for(var j=0;j<q.childNodes.length;j++){if(q.childNodes[j].nodeType==3)nm+=q.childNodes[j].textContent;}}nm=nm.trim();var pc=li.querySelector('svg.lucide-coins'),pt=pc&&pc.parentElement.textContent.trim();var m=/庫存\s*[×x]\s*(\d+)/.exec(li.textContent);if(nm)out.push({name:nm,btn:bs[i],pend:pd,stock:m?+m[1]:1,pt:pt||'',price:pt&&/^[\d,.]+[kKmMbB萬]?$/.test(pt)?num(pt):null});}return out;}
 function goldNow(){var e=document.querySelector('[title^="金幣・每小時產出"]');var m=e&&/^\s*([\d,.]+)([kKmMbB萬]?)/.exec(e.innerText||e.textContent||'');if(!m)return null;var v=num(m[1]+m[2]),u=m[2]?num('1'+m[2]):0,d=(m[1].split('.')[1]||'').length;return v-(u?u/Math.pow(10,d)/2:0);}
 function budgetOk(price,spent){if(!c.keep&&!c.maxb)return true;if(price===null){B.why='讀不到價格，為了不超過預算先不買';return false;}
 if(c.maxb&&spent+price>c.maxb){B.why='這一輪已花 '+spent+'，再買會超過上限 '+c.maxb;return false;}
@@ -116,12 +115,28 @@ if(c.items.indexOf(nm)<0){var at=-1;for(var j=0;j<c.items.length;j++)if((c.info[
 if(!o||o.p!=cs[i].pt||o.c!=cat){c.info[nm]={p:cs[i].pt,c:cat};ch=true;}}
 if(ch){save();renderList();}return ch;}
 function newN(){var k=0;for(var x in B.nw)k++;return k;}
-async function buyRun(){if(B.busy||(typeof X!='undefined'&&X.busy))return;B.busy=true;B.why='';var spent=0,ra=[],rb=[];bupd();var got=[];try{var o=await openShop();if(!o){B.log='打不開商店（先關掉其他視窗）';return;}
+/* 買東西時整個商店的按鈕都會暫時變灰，要等它恢復才能買下一個。買到了沒有，看右下角的「買到了「○○」」提示 */
+var TT={buy:[],at:0,err:''};
+function toastSeen(e){if(!e||e.nodeType!=1||p.contains(e)||(e.closest&&e.closest('[role=dialog]')))return;var x=e.textContent||'';if(x.length>300)return;var m=/買到了\s*「([^」]+)」/.exec(x);if(m)TT.buy.push(m[1].trim());
+m=/購買失敗([\s\S]{0,40})/.exec(x);if(m)TT.err=m[1].trim()||'購買失敗';
+m=/商店補貨了([\s\S]*)/.exec(x);if(m)restocked(m[1]);}
+/* 右下角「商店補貨了：…」有勾選的商品 → 馬上去買，不用等倒數（普通商品不會出現在提示裡，還是照倒數） */
+function restocked(x){if(!B.on||c.bmode!='restock'||Date.now()-TT.at<10000)return;var a=x.replace(/（.*$/,'').split(/[、,，\n]/).map(function(v){return v.replace(/^[\s：:]+|\s+$/g,'').replace(/地形卡$/,'');});
+if(!c.buy.some(function(nm){return a.indexOf(nm)>=0;}))return;TT.at=Date.now();B.ask=true;if(!B.busy)askBuy();}
+function askBuy(){clearTimeout(B.t);B.at=Date.now()+1500;B.t=setTimeout(function(){buyRun().then(bsched);},1500);}
+new MutationObserver(function(ms){for(var i=0;i<ms.length;i++)for(var j=0;j<ms[i].addedNodes.length;j++)toastSeen(ms[i].addedNodes[j]);}).observe(document.body,{childList:true,subtree:true});
+function bought(nm){var k=0;for(var i=0;i<TT.buy.length;i++)if(TT.buy[i]==nm||TT.buy[i]==nm+'地形卡')k++;return k;}
+function shopIdle(){var cs=cards();for(var i=0;i<cs.length;i++)if(cs[i].pend)return false;return cs.length>0;}
+function left(nm){var cd=findCard(nm);return !cd||cd.pend?null:/庫存/.test(cd.btn.closest('li').textContent)?cd.stock:0;}
+async function buyOne(nm){var cd=findCard(nm),n0=bought(nm),s0=left(nm),seen=false;TT.err='';cd.btn.click();
+await waitFor(function(){if(bought(nm)>n0||TT.err)return true;if(!shopIdle()){seen=true;return false;}var l=left(nm);return seen||(l!==null&&l<s0);},15000);
+await waitFor(shopIdle,15000);var ok=function(){var l=left(nm);return bought(nm)>n0||(l!==null&&l<s0);};return ok()||await waitFor(ok,1500);}
+async function buyRun(){if(B.busy||(typeof X!='undefined'&&X.busy))return;B.busy=true;B.ask=false;B.why='';var spent=0,ra=[],rb=[],short=[],fail=[];bupd();var got=[];try{var o=await openShop();if(!o){B.log='打不開商店（先關掉其他視窗）';return;}
 await eachCat(async function(){var cs=cards(),r=restockAt(),want=false;absorb(cs,catNow());for(var i=0;i<cs.length;i++){var nm=cs[i].name;if(c.buy.indexOf(nm)<0)continue;want=true;var k=0,cap=Math.max(1,cs[i].stock);
-while(k<cap){var cd=findCard(nm);if(!cd||cd.btn.disabled||!budgetOk(cd.price,spent))break;var before=stockText(nm);cd.btn.click();k++;spent+=cd.price||0;
-await waitFor(function(){var s=stockText(nm);return s!=before&&!/\|true$/.test(s)||s=='gone'||(s!=before&&!/庫存/.test(s));},10000);}if(k)got.push(nm+' ×'+k);}if(r)(want?ra:rb).push(r);});
+while(k<cap){await waitFor(shopIdle,15000);var cd=findCard(nm);if(!cd||!budgetOk(cd.price,spent))break;if(cd.btn.disabled){if(cd.stock>0&&/庫存/.test(cd.btn.closest('li').textContent))short.push(nm);break;}
+if(!await buyOne(nm)){fail.push(nm+(TT.err?'（'+TT.err+'）':''));break;}k++;spent+=cd.price||0;B.log='買到 '+nm+' ×'+k;bupd();}if(k)got.push(nm+' ×'+k);}if(r)(want?ra:rb).push(r);});
 B.next=(ra.length||rb.length)?Math.min.apply(null,ra.length?ra:rb):0;  /* 地形 5 分鐘、道具 30 分鐘補一次：照有勾選的分類裡最快的 */
-if(o.opened)closeShop();B.log=(got.length?'買到 '+got.join('、')+(spent?'（'+spent+' 金幣）':''):B.why?'':'沒有可買的（缺貨或已買完）')+(B.why?(got.length?' · ':'')+B.why:'');}
+if(o.opened)closeShop();B.log=(got.length?'買到 '+got.join('、')+(spent?'（'+spent+' 金幣）':''):B.why?'':'沒有可買的（缺貨或已買完）')+(B.why?(got.length?' · ':'')+B.why:'')+(short.length?' · 金幣或建材不夠：'+short.join('、'):'')+(fail.length?' · 沒買成：'+fail.join('、'):'');}
 catch(e){B.log='錯誤：'+e.message;}finally{B.busy=false;bupd();}}
 async function scanItems(){if(B.busy||(typeof X!='undefined'&&X.busy))return;B.busy=true;B.log='讀取中…';bupd();try{var o=await openShop();if(!o){B.log='打不開商店（先關掉其他視窗）';return;}var names=[],cats=[],had=c.items.length>0;
 await eachCat(async function(){var cs=cards(),ct=catNow();if(cs.length&&cats.indexOf(ct)<0)cats.push(ct);for(var i=0;i<cs.length;i++)if(names.indexOf(cs[i].name)<0){names.push(cs[i].name);if(had&&c.items.indexOf(cs[i].name)<0)B.nw[cs[i].name]=1;c.info[cs[i].name]={p:cs[i].pt,c:ct};}});
@@ -135,7 +150,7 @@ var a=document.createElement('span');a.style.flex='1';a.textContent=nm;lb.append
 if(B.nw[nm]){var w=document.createElement('span');w.textContent='新';w.style.cssText='font-size:11px;background:#ffc93c;color:#222;border-radius:5px;padding:0 4px;line-height:16px';lb.appendChild(w);}
 if(o.p){var g=document.createElement('span');g.textContent=o.p;g.title='金幣價格';g.style.cssText='font-size:12px;opacity:.7';lb.appendChild(g);}l.appendChild(lb);});l.scrollTop=top;}
 setInterval(function(){try{if(!B.busy&&shopDlg())absorb(cards(),catNow());}catch(e){}},3000);
-function bsched(){clearTimeout(B.t);if(!B.on)return;var ms=(c.bmode=='restock'&&B.next>Date.now())?B.next-Date.now():c.bmin*60000;B.at=Date.now()+ms;
+function bsched(){clearTimeout(B.t);if(!B.on)return;if(B.ask){askBuy();return;}var ms=(c.bmode=='restock'&&B.next>Date.now())?B.next-Date.now():c.bmin*60000;B.at=Date.now()+ms;
 B.t=setTimeout(function(){buyRun().then(bsched);},ms);bupd();}
 function bupd(){var g=q('data-bg');g.textContent=B.on?'停止自動購買':'開始自動購買';g.style.background=B.on?'#ff6b6b':'#8fd3ff';
 var s=Math.max(0,Math.ceil((B.at-Date.now())/1000));q('data-bs').textContent=(B.busy?'購買中…':B.on?'執行中 · 下次 '+Math.floor(s/60)+':'+('0'+s%60).slice(-2):'已停止')+(B.log?' · '+B.log:'');}

@@ -139,7 +139,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
 <main class="wrap">
   <div class="hero">
     <div>
-      <span class="pill">目前版本 <b id="cur-ver">v2.8.2</b> · 免費、開源</span>
+      <span class="pill">目前版本 <b id="cur-ver">v2.8.3</b> · 免費、開源</span>
       <h1>知識領土的<span class="hl">自動收成</span>小幫手</h1>
       <p class="lead">定時幫你點「收成」、補貨時自動買商店的東西。電腦、Android、iPhone 都能用，設定一次就能一直掛著。</p>
       <div class="dl">
@@ -305,7 +305,19 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
     <div class="log">
 
       <div class="ver latest">
-        <h3>v2.8.2 <span class="date">2026-12-25</span> <span class="badge">最新</span></h3>
+        <h3>v2.8.3 <span class="date">2026-12-27</span> <span class="badge">最新</span></h3>
+        <p class="sum">修正自動購買一輪只買到一個，勾選的商品現在會全部買完。</p>
+        <ul>
+          <li>🛒 買東西時商店的按鈕會暫時變灰，以前會誤以為買完了，後面的商品全部跳過；現在會等它恢復再買下一個</li>
+          <li>✅ 看右下角「買到了」的提示確認有沒有買到；沒買成會顯示原因，金幣或建材不夠也會寫出來</li>
+          <li>🔔 右下角跳出「商店補貨了」而且有你勾選的商品，就馬上去買（遊戲只提示珍貴以上的商品和知識結晶，其他商品照補貨倒數買）</li>
+          <li>⚠️ 這是網頁面板的更新（擴充功能、書籤、使用者腳本、Android「內建遊戲」）。有裝擴充功能的話，更新後請到 chrome://extensions 按「重新載入」</li>
+        </ul>
+        <div class="rels"><a href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/tag/v2.8.3">查看 v2.8.3 →</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/download/v2.8.3/source-code.txt">📄 原始碼 txt</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/archive/refs/tags/v2.8.3.zip">📦 原始碼 zip</a></div>
+      </div>
+
+      <div class="ver">
+        <h3>v2.8.2 <span class="date">2026-12-25</span></h3>
         <p class="sum">自動購買的商品清單會自己更新，新商品不會再漏掉。</p>
         <ul>
           <li>🛒 展開面板的「自動購買」就自動讀取最新商品；自己打開商店、每次自動購買時也會順便更新</li>

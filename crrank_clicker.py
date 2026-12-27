@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from tkinter import filedialog, messagebox, ttk
 
 APP_NAME = "CR Rank 自動收成器"
-APP_VERSION = "2.8.3"
+APP_VERSION = "2.9"
 REPO = "cxu4425-beep/crrank-autoclicker"
 GAME_URL = "https://crrank.xpgs25.com/game"
 
@@ -110,7 +110,8 @@ DEFAULTS = {"x": 0, "y": 0, "interval": 60, "unit": "秒", "jitter": 0,
             "tray_close": False, "auto_open": True, "auto_update": True,
             "acct_single": True, "acct_ctl": True,
             "retry_on": True, "retry_n": 2, "img_find": True, "btn_img": "", "fix_on": True, "fix_reload": True,
-            "alert_after": 3, "panic_key": "F7", "profile": 0}
+            "alert_after": 3, "panic_key": "F7", "profile": 0,
+            "goal_res": "gold", "goal_target": 0, "goal_deadline": 0, "goal_spend": 0, "goal_done": False}
 NUM_SLOTS = 3
 
 
@@ -204,6 +205,14 @@ p.innerHTML='<div data-h style="font-weight:bold;cursor:move;user-select:none;di
 '<div title="買之前會看價格和目前金幣，超過就不買；0＝不限制">至少留 <input data-kp type="number" min="0" style="width:78px;font-size:13px"> 金幣<br>每輪最多花 <input data-mb type="number" min="0" style="width:78px;font-size:13px"></div>'+
 '<button data-bg style="width:100%;margin-top:4px;padding:6px;font-size:14px;font-weight:bold;border:0;border-radius:8px;background:#8fd3ff;color:#222">開始自動購買</button>'+
 '<div data-bs style="font-size:12px;opacity:.85;margin-top:4px">勾選要買的商品後按開始</div></div></div>'+
+'<div style="border-top:1px solid #3a4052;margin-top:6px;padding-top:4px"><div data-gt style="font-weight:bold;cursor:pointer;user-select:none">&#127937; 目標 <span data-ga>&#9662;</span></div>'+
+'<div data-gb style="display:none;font-size:13px">'+
+'<select data-gk style="font-size:13px"><option value="gold">金幣</option><option value="mat">建材</option></select> 存到 <input data-gv placeholder="1M" title="可以打 1000000、1M、50萬；+100k＝現在再多 100k" style="width:78px;font-size:13px"><br>'+
+'期限 <input data-gd type="number" min="0" style="width:42px;font-size:13px"> 天 <input data-gh type="number" min="0" style="width:42px;font-size:13px"> 小時內<br>'+
+'<span title="自動購買花的會自動算，這裡填其他的花費">其他花費 每小時 <input data-gx placeholder="0" style="width:56px;font-size:13px"></span><br>'+
+'<button data-gs style="font-size:13px">設定目標</button> <button data-gc style="font-size:13px">清除</button>'+
+'<div data-gp style="display:none;height:6px;border-radius:3px;background:#3a4052;margin-top:6px;overflow:hidden"><div style="height:100%;background:#ffc93c;width:0"></div></div>'+
+'<div data-go2 style="font-size:12px;margin-top:4px;line-height:1.55"></div></div></div>'+
 '<div style="border-top:1px solid #3a4052;margin-top:6px;padding-top:4px"><div data-xt style="font-weight:bold;cursor:pointer;user-select:none">&#9881;&#65039; 領取與提醒 <span data-xa>&#9662;</span></div>'+
 '<div data-xb style="display:none;font-size:13px">'+
 '<label><input type="checkbox" data-cl> 自動領取任務／成就／補給</label><br>每 <input data-clm type="number" min="5" style="width:52px;font-size:14px"> 分鐘 <button data-cl1 style="font-size:13px">立即領取</button><br>'+
@@ -212,6 +221,7 @@ p.innerHTML='<div data-h style="font-weight:bold;cursor:move;user-select:none;di
 '<button data-nt style="font-size:13px;margin-top:4px">測試通知</button>'+
 '<div data-xs style="font-size:12px;opacity:.85;margin-top:4px"></div></div></div></div>';
 document.body.appendChild(p);
+[].forEach.call(p.querySelectorAll('button'),function(b){if(!b.style.background)b.style.cssText+=';background:#2d3346;color:#fff;border:0;border-radius:6px;padding:3px 8px;cursor:pointer';});
 var mk=document.createElement('div');
 mk.style.cssText='position:fixed;z-index:2147483646;width:22px;height:22px;margin:-11px 0 0 -11px;border:3px solid #ff3b5c;border-radius:50%;pointer-events:none;display:none';
 document.body.appendChild(mk);
@@ -274,7 +284,8 @@ await waitFor(function(){return shopDlg()||byText('[role=tab]','商店');},6000)
 function shopReady(){var d=shopDlg();return !!d&&(cards().length>0||/暫停營業|沒有商品/.test(d.textContent));}
 function closeShop(){var d=shopDlg();if(!d)return;var x=d.querySelector('button[title^="關閉"],button[aria-label^="關閉"]');if(x)x.click();}
 function cards(){var d=shopDlg(),out=[];if(!d)return out;var bs=d.querySelectorAll('li button');for(var i=0;i<bs.length;i++){var bt=bs[i].textContent.trim(),pd=bs[i].disabled&&(bt==''||/^購買.+/.test(bt));if(bt!='購買'&&!pd)continue;var li=bs[i].closest('li');var im=li.firstElementChild&&li.firstElementChild.getAttribute('title'),q=li.querySelector('p');var nm=im||'';if(!nm&&q){for(var j=0;j<q.childNodes.length;j++){if(q.childNodes[j].nodeType==3)nm+=q.childNodes[j].textContent;}}nm=nm.trim();var pc=li.querySelector('svg.lucide-coins'),pt=pc&&pc.parentElement.textContent.trim();var m=/庫存\s*[×x]\s*(\d+)/.exec(li.textContent);if(nm)out.push({name:nm,btn:bs[i],pend:pd,stock:m?+m[1]:1,pt:pt||'',price:pt&&/^[\d,.]+[kKmMbB萬]?$/.test(pt)?num(pt):null});}return out;}
-function goldNow(){var e=document.querySelector('[title^="金幣・每小時產出"]');var m=e&&/^\s*([\d,.]+)([kKmMbB萬]?)/.exec(e.innerText||e.textContent||'');if(!m)return null;var v=num(m[1]+m[2]),u=m[2]?num('1'+m[2]):0,d=(m[1].split('.')[1]||'').length;return v-(u?u/Math.pow(10,d)/2:0);}
+function goldNow(){return resNow('金幣');}
+function resNow(kw){var e=document.querySelector('[title^="'+kw+'・每小時產出"]');var m=e&&/^\s*([\d,.]+)([kKmMbB萬]?)/.exec(e.innerText||e.textContent||'');if(!m)return null;var v=num(m[1]+m[2]),u=m[2]?num('1'+m[2]):0,d=(m[1].split('.')[1]||'').length;return v-(u?u/Math.pow(10,d)/2:0);}
 function budgetOk(price,spent){if(!c.keep&&!c.maxb)return true;if(price===null){B.why='讀不到價格，為了不超過預算先不買';return false;}
 if(c.maxb&&spent+price>c.maxb){B.why='這一輪已花 '+spent+'，再買會超過上限 '+c.maxb;return false;}
 if(c.keep){var g=goldNow();if(g===null||g-price<c.keep){B.why=g===null?'讀不到金幣，先不買':'再買會低於要保留的 '+c.keep+' 金幣';return false;}}return true;}
@@ -294,8 +305,9 @@ if(!o||o.p!=cs[i].pt||o.c!=cat){c.info[nm]={p:cs[i].pt,c:cat};ch=true;}}
 if(ch){save();renderList();}return ch;}
 function newN(){var k=0;for(var x in B.nw)k++;return k;}
 /* 買東西時整個商店的按鈕都會暫時變灰，要等它恢復才能買下一個。買到了沒有，看右下角的「買到了「○○」」提示 */
-var TT={buy:[],at:0,err:''};
+var TT={buy:[],at:0,err:'',hv:0};
 function toastSeen(e){if(!e||e.nodeType!=1||p.contains(e)||(e.closest&&e.closest('[role=dialog]')))return;var x=e.textContent||'';if(x.length>300)return;var m=/買到了\s*「([^」]+)」/.exec(x);if(m)TT.buy.push(m[1].trim());
+if(x.indexOf('領取產出')>=0&&Date.now()-TT.hv>5000){TT.hv=Date.now();glog('h',TT.hv);}
 m=/購買失敗([\s\S]{0,40})/.exec(x);if(m)TT.err=m[1].trim()||'購買失敗';
 m=/商店補貨了([\s\S]*)/.exec(x);if(m)restocked(m[1]);}
 /* 右下角「商店補貨了：…」有勾選的商品 → 馬上去買，不用等倒數（普通商品不會出現在提示裡，還是照倒數） */
@@ -312,7 +324,7 @@ await waitFor(shopIdle,15000);var ok=function(){var l=left(nm);return bought(nm)
 async function buyRun(){if(B.busy||(typeof X!='undefined'&&X.busy))return;B.busy=true;B.ask=false;B.why='';var spent=0,ra=[],rb=[],short=[],fail=[];bupd();var got=[];try{var o=await openShop();if(!o){B.log='打不開商店（先關掉其他視窗）';return;}
 await eachCat(async function(){var cs=cards(),r=restockAt(),want=false;absorb(cs,catNow());for(var i=0;i<cs.length;i++){var nm=cs[i].name;if(c.buy.indexOf(nm)<0)continue;want=true;var k=0,cap=Math.max(1,cs[i].stock);
 while(k<cap){await waitFor(shopIdle,15000);var cd=findCard(nm);if(!cd||!budgetOk(cd.price,spent))break;if(cd.btn.disabled){if(cd.stock>0&&/庫存/.test(cd.btn.closest('li').textContent))short.push(nm);break;}
-if(!await buyOne(nm)){fail.push(nm+(TT.err?'（'+TT.err+'）':''));break;}k++;spent+=cd.price||0;B.log='買到 '+nm+' ×'+k;bupd();}if(k)got.push(nm+' ×'+k);}if(r)(want?ra:rb).push(r);});
+if(!await buyOne(nm)){fail.push(nm+(TT.err?'（'+TT.err+'）':''));break;}k++;spent+=cd.price||0;if(cd.price)glog('b',[Date.now(),cd.price]);B.log='買到 '+nm+' ×'+k;bupd();}if(k)got.push(nm+' ×'+k);}if(r)(want?ra:rb).push(r);});
 B.next=(ra.length||rb.length)?Math.min.apply(null,ra.length?ra:rb):0;  /* 地形 5 分鐘、道具 30 分鐘補一次：照有勾選的分類裡最快的 */
 if(o.opened)closeShop();B.log=(got.length?'買到 '+got.join('、')+(spent?'（'+spent+' 金幣）':''):B.why?'':'沒有可買的（缺貨或已買完）')+(B.why?(got.length?' · ':'')+B.why:'')+(short.length?' · 金幣或建材不夠：'+short.join('、'):'')+(fail.length?' · 沒買成：'+fail.join('、'):'');}
 catch(e){B.log='錯誤：'+e.message;}finally{B.busy=false;bupd();}}
@@ -378,6 +390,51 @@ q('data-nt').onclick=function(){askPerm();setTimeout(function(){notify('測試�
 if(c.cl)setTimeout(function(){claimAll().then(clSched);},10000);
 if(c.run)setTimeout(start,1500);
 if(c.bon&&c.buy.length)setTimeout(function(){if(!B.on){B.on=true;B.log='自動接續';buyRun().then(bsched);}},4000);
+/* 目標：最近 24 小時的收成時間和自動購買花費記在 crac_log，拿來算損耗 */
+function glRead(){var o=null;try{o=JSON.parse(localStorage.getItem('crac_log')||'null');}catch(e){}if(!o||!o.h||!o.b)o={h:[],b:[],s:Date.now()};var cut=Date.now()-864e5;o.h=o.h.filter(function(t){return t>cut;}).slice(-1500);o.b=o.b.filter(function(r){return r[0]>cut;}).slice(-1500);return o;}
+function glog(k,v){var o=glRead();o[k].push(v);try{localStorage.setItem('crac_log',JSON.stringify(o));}catch(e){}}
+function buyPerHour(){if(!B.on)return 0;var o=glRead(),s=0;o.b.forEach(function(r){s+=r[1];});return s/Math.min(24,Math.max(3,(Date.now()-o.s)/36e5));}
+/*goal*/
+function goalNum(t){var m=/^(\+?)\s*(\d[\d,]*(?:\.\d+)?|\.\d+)\s*([kKmMbB萬億]?)$/.exec(String(t).trim());if(!m)return null;var u={'':1,k:1e3,m:1e6,b:1e9,'萬':1e4,'億':1e8}[m[3].toLowerCase()];return {v:parseFloat(m[2].replace(/,/g,''))*u,add:!!m[1]};}
+function goalFmt(v){v=Math.floor(v+0.5);if(v<1e4)return String(v).replace(/(\d)(\d{3})$/,'$1,$2');var a=v<1e6?[1e3,10,'k']:v<1e9?[1e6,100,'M']:[1e9,100,'B'];return Math.floor(v/a[0]*a[1]+0.5)/a[1]+a[2];}
+function goalDur(h){if(h>87600)return '超過 10 年';var m=Math.ceil(h*60-1e-6);if(m<60)return Math.max(1,m)+' 分鐘';if(m<2880)return Math.floor(m/60)+' 小時'+(m%60?' '+m%60+' 分':'');var d=Math.floor(m/1440),r=Math.floor(m%1440/60);return d+' 天'+(r?' '+r+' 小時':'');}
+function goalAt(now,h){if(h>87600)return '';var d=new Date((now+h*3600)*1000),z=function(x){return ('0'+x).slice(-2);};return z(d.getMonth()+1)+'/'+z(d.getDate())+' '+z(d.getHours())+':'+z(d.getMinutes());}
+function goalUp(ts,rate,cap,every,now){var a=ts.filter(function(t){return t>now-86400&&t<=now;}).sort(function(x,y){return x-y;});if(a.length<2||now-a[0]<1800||rate<=0)return null;var ok=Math.max(cap/rate*3600,every||60),dn=0;for(var i=0;i<a.length;i++)dn+=Math.max(0,(i+1<a.length?a[i+1]:now)-a[i]-ok);return Math.max(0.01,1-dn/(now-a[0]));}
+function goalPlan(have,target,rate,cap,up,every,spend,left){var ls=cap*60,lim=every?cap*3600/every:ls,top=Math.max(ls,lim),u=up===null?1:up,g=Math.min(rate,lim),rem=target-have,p={rem:rem,full:rate-g,idle:g*(1-u),net:g*u-spend,best:Math.min(rate,top)-spend,u:u,st:''};
+p.eta=p.net>0?rem/p.net:null;p.etaBest=p.best>0?rem/p.best:null;if(left===null||rem<=0)return p;if(left<=0){p.st='late';return p;}
+var nn=rem/left,gr=nn+spend;p.gross=gr;p.need=gr/u;if(p.net>=nn)p.st='ok';else if(p.best>=nn)p.st='tidy';else if(gr>top){p.st='no';p.min=top>spend?rem/(top-spend):null;}else if(p.need>top)p.st='both';else p.st='rate';
+if((p.st=='rate'||p.st=='both')&&(p.st=='both'?gr:p.need)>lim)p.every=cap*3600/(p.st=='both'?gr:p.need);return p;}
+function goalLines(nm,have,target,rate,cap,up,every,spend,left,now){var F=goalFmt,p=goalPlan(have,target,rate,cap,up,every,spend,left),L=[];
+L.push(nm+' '+F(have)+'／'+F(target)+'（'+Math.min(100,Math.floor(have/target*100+0.01))+'%）');if(p.rem<=0){L.push('🎉 已經達成！');return L;}
+if(p.eta===null)L.push('⏱ 照現在的損耗，賺的不夠花，達不到');else L.push(p.eta>87600?'⏱ 照目前狀況要超過 10 年才會達成':'⏱ 照目前狀況約 '+goalDur(p.eta)+'後達成（'+goalAt(now,p.eta)+'）');
+var a=[];if(p.full>=1)a.push('滿倉停產 −'+F(p.full));if(p.idle>=1)a.push('沒準時收 −'+F(p.idle));if(spend>=1)a.push('花費 −'+F(spend));
+L.push('📉 每小時產出 '+F(rate)+(a.length?'，損耗：'+a.join('、')+' → 實際 '+(p.net<0?'−':'+')+F(Math.abs(p.net)):'，目前沒有損耗'));
+if(up===null)L.push('（收成紀錄還不夠，先當作都準時收）');
+if(p.etaBest!==null&&p.etaBest<=87600&&(p.eta===null||p.etaBest<p.eta*0.95))L.push('💡 一直準時收的話約 '+goalDur(p.etaBest)+'就會達成');
+if(left===null)return L;if(p.st=='late'){L.push('📅 期限已經過了，請重新設定期限');return L;}
+var h='📅 期限 '+goalAt(now,left)+'（剩 '+goalDur(left)+'）：',up2=function(x){return F(x)+'／時（現在 '+F(rate)+'，還差 '+F(x-rate)+'）';};
+if(p.st=='ok')L.push(h+'✅ 來得及，會提早 '+goalDur(left-p.eta));
+else if(p.st=='tidy')L.push(h+'⚠️ 現在這樣來不及，但產量夠了：一直準時收（開聰明間隔、不要中斷）就來得及');
+else if(p.st=='rate')L.push(h+'❌ 來不及，建議產量升到 '+up2(p.need)+(p.u<0.97&&p.gross>rate?'；一直準時收的話 '+F(p.gross)+'／時就夠':''));
+else if(p.st=='both')L.push(h+'❌ 來不及，建議產量升到 '+up2(p.gross)+'，而且要一直準時收');
+else L.push(h+'❌ 辦不到：倉庫最多放 '+F(cap)+'，產量再高也收不了那麼快'+(p.min?'，期限至少要 '+goalDur(p.min):''));
+if(p.every)L.push('⏲ 收成間隔也要縮到 '+Math.floor(p.every)+' 秒以內（或開聰明間隔）');
+return L;}
+/*goal-end*/
+function goalShow(){var g=c.goal,out=q('data-go2'),bar=q('data-gp');bar.style.display=g?'':'none';if(!g){out.textContent=G.msg;return;}
+var nm=g.k=='mat'?'建材':'金幣',r=resInfo(nm),h=resNow(nm);if(!r||h===null){out.textContent='讀不到'+nm+'，進到遊戲畫面就會開始算';return;}
+var now=Date.now()/1000,ev=t&&!(c.smart&&c.mode=='auto')?c.iv:null,sp=(g.k=='gold'?buyPerHour():0)+(g.x||0),up=goalUp(glRead().h.map(function(t){return t/1000;}),r.rate,r.cap,ev,now);
+bar.firstChild.style.width=Math.min(100,h/g.t*100)+'%';out.innerHTML='';goalLines(nm,h,g.t,r.rate,r.cap,up,ev,sp,g.dl?(g.dl/1000-now)/3600:null,now).forEach(function(x){var d=document.createElement('div');d.textContent=x;out.appendChild(d);});
+if(h>=g.t&&!g.done){g.done=true;save();notify('🎉 目標達成',nm+'已經存到 '+goalFmt(g.t)+' 了！');}}
+var G={msg:'設定想存到多少，會算出多久達成'};
+(function(){var g=c.goal,gk=q('data-gk'),gv=q('data-gv'),gd=q('data-gd'),gh=q('data-gh'),gx=q('data-gx');
+if(g){gk.value=g.k;gv.value=goalFmt(g.t);gx.value=g.x||'';if(g.dl){var lh=Math.max(0,Math.round((g.dl-Date.now())/36e5));gd.value=Math.floor(lh/24);gh.value=lh%24;}}
+q('data-gt').onclick=function(){var b=q('data-gb'),o=b.style.display=='none';b.style.display=o?'':'none';q('data-ga').innerHTML=o?'&#9652;':'&#9662;';if(o)goalShow();};
+q('data-gs').onclick=function(){var n=goalNum(gv.value),x=gx.value.trim()?goalNum(gx.value):{v:0},out=q('data-go2');if(!n||!(n.v>0)||!x){out.textContent='請填數字，例如 1000000、1M、50萬';return;}
+if(n.add){var h=resNow(gk.value=='mat'?'建材':'金幣');if(h===null){out.textContent='讀不到現在有多少，請直接填要存到多少';return;}n.v+=h;}
+var hr=(parseFloat(gd.value)||0)*24+(parseFloat(gh.value)||0);c.goal={k:gk.value,t:n.v,x:x.v,dl:hr>0?Date.now()+hr*36e5:0,done:false};save();gv.value=goalFmt(n.v);goalShow();};
+q('data-gc').onclick=function(){c.goal=null;save();gv.value=gd.value=gh.value=gx.value='';goalShow();};
+setTimeout(goalShow,3000);setInterval(function(){try{if(c.goal)goalShow();}catch(e){}},5000);})();
 /* 喚醒：擴充功能每 30 秒叫一次，把被背景節流拖延的工作補做 */
 function wake(){var now=Date.now();p.setAttribute('data-last-tick',String(now));
 if(t&&t!==-1&&next&&now>=next+1000)arm(doClick());
@@ -388,7 +445,7 @@ function mini(){var on=!!t||B.on||c.cl;q('data-ms').textContent=c.min?(on?'🟢'
 setInterval(mini,1000);
 if(c.closed){c.closed=false;c.min=true;}  /* 關掉後重新載入：只顯示收起的小條，不擋畫面 */
 setMin(!!c.min);mini();
-window.__crac={show:function(){c.closed=false;p.style.display='';setMin(false);place();showMk();},stop:function(){stop();bstop();},tick:wake,
+window.__crac={spend:buyPerHour,show:function(){c.closed=false;p.style.display='';setMin(false);place();showMk();},stop:function(){stop();bstop();},tick:wake,
 ensureHarvest:function(){if(t)return;c.mode='auto';for(var j=0;j<rs.length;j++)rs[j].checked=rs[j].value=='auto';start();},
 stopHarvest:function(){if(t)stop();}};
 })();
@@ -1625,6 +1682,8 @@ EXT_RATES_JS = r"""
       var m=btn&&/收成\s*\+\s*([\d,.]+[kKmM萬]?)\s*\/\s*([\d,.]+[kKmM萬]?)/.exec(btn.innerText);
       if(m)o.pending=[n(m[1]),n(m[2])];else if(btn)o.pending=[0,0];
       var gt=document.querySelector('[title^="金幣・每小時產出"]'),gm=gt&&/^\s*([\d,.]+[kKmM萬]?)/.exec(gt.innerText||'');if(gm)o.have=gm[1];
+      var mt=document.querySelector('[title^="建材・每小時產出"]'),mm=mt&&/^\s*([\d,.]+[kKmM萬]?)/.exec(mt.innerText||'');if(mm)o.haveM=mm[1];
+      if(window.__crac&&window.__crac.spend)o.spend=Math.round(window.__crac.spend());
       if(o.gold||o.mat){var r=chrome.runtime.sendMessage({type:'crac-rates',state:o});if(r&&r.catch)r.catch(function(){});}
     }catch(e){}
   }
@@ -2590,6 +2649,121 @@ class HarvestLog:
                 "days": [[d, round(g), round(m)] for d, g, m, _ in self.days(7, now)]}
 
 
+# ---- 🏁 目標：多久會存到、期限內要多少產量（和面板 /*goal*/ 那段算法一樣，改的時候兩邊要一起改） ----
+def goal_num(t):
+    """「1M」「50萬」「1,000,000」→ (數字, 是不是「+」開頭)；看不懂回傳 None。"""
+    m = re.fullmatch(r"(\+?)\s*(\d[\d,]*(?:\.\d+)?|\.\d+)\s*([kKmMbB萬億]?)", str(t).strip(), re.A)
+    if not m:
+        return None
+    u = {"": 1, "k": 1e3, "m": 1e6, "b": 1e9, "萬": 1e4, "億": 1e8}[m.group(3).lower()]
+    return float(m.group(2).replace(",", "")) * u, bool(m.group(1))
+
+
+def goal_fmt(v):
+    v = int(v + 0.5)
+    if v < 10000:
+        return f"{v:,}"
+    div, k, unit = (1e3, 10, "k") if v < 1e6 else (1e6, 100, "M") if v < 1e9 else (1e9, 100, "B")
+    x = int(v / div * k + 0.5) / k
+    return (str(int(x)) if x == int(x) else repr(x)) + unit
+
+
+def goal_dur(h):
+    if h > 87600:
+        return "超過 10 年"
+    m = -int(-(h * 60 - 1e-6) // 1)
+    if m < 60:
+        return f"{max(1, m)} 分鐘"
+    if m < 2880:
+        return f"{m // 60} 小時" + (f" {m % 60} 分" if m % 60 else "")
+    d, r = m // 1440, m % 1440 // 60
+    return f"{d} 天" + (f" {r} 小時" if r else "")
+
+
+def goal_at(now, h):
+    return "" if h > 87600 else time.strftime("%m/%d %H:%M", time.localtime(now + h * 3600))
+
+
+def goal_uptime(ts, rate, cap, every, now):
+    """最近 24 小時有多少比例的時間倉庫沒有滿著停產（every＝固定間隔秒數，None＝自動判斷）。紀錄不到 30 分鐘回傳 None。"""
+    a = sorted(t for t in ts if now - 86400 < t <= now)
+    if len(a) < 2 or now - a[0] < 1800 or rate <= 0:
+        return None
+    ok = max(cap / rate * 3600, every or 60)
+    down = sum(max(0.0, b - x - ok) for x, b in zip(a, a[1:] + [now]))
+    return max(0.01, 1 - down / (now - a[0]))
+
+
+def goal_plan(have, target, rate, cap, up, every, spend, left):
+    """倉庫滿了會停產，所以每小時最多收到「上限 × 每小時收幾次」。left＝離期限幾小時，None＝沒設期限。"""
+    smart_lim = cap * 60  # 自動判斷最快 1 分鐘收一次
+    lim = cap * 3600 / every if every else smart_lim
+    top = max(smart_lim, lim)
+    u = 1.0 if up is None else up
+    g, rem = min(rate, lim), target - have
+    p = {"rem": rem, "full": rate - g, "idle": g * (1 - u), "net": g * u - spend, "best": min(rate, top) - spend, "u": u, "st": "", "every": None}
+    p["eta"] = rem / p["net"] if p["net"] > 0 else None
+    p["eta_best"] = rem / p["best"] if p["best"] > 0 else None
+    if left is None or rem <= 0:
+        return p
+    if left <= 0:
+        p["st"] = "late"
+        return p
+    nn = rem / left
+    gross = p["gross"] = nn + spend
+    need = p["need"] = gross / u
+    if p["net"] >= nn:
+        p["st"] = "ok"
+    elif p["best"] >= nn:
+        p["st"] = "tidy"
+    elif gross > top:
+        p["st"], p["min"] = "no", rem / (top - spend) if top > spend else None
+    else:
+        p["st"] = "both" if need > top else "rate"
+        x = gross if p["st"] == "both" else need
+        if x > lim:
+            p["every"] = cap * 3600 / x
+    return p
+
+
+def goal_lines(nm, have, target, rate, cap, up, every, spend, left, now):
+    F, p = goal_fmt, goal_plan(have, target, rate, cap, up, every, spend, left)
+    out = [f"{nm} {F(have)}／{F(target)}（{min(100, int(have / target * 100 + 0.01))}%）"]
+    if p["rem"] <= 0:
+        return out + ["🎉 已經達成！"]
+    if p["eta"] is None:
+        out.append("⏱ 照現在的損耗，賺的不夠花，達不到")
+    else:
+        out.append("⏱ 照目前狀況要超過 10 年才會達成" if p["eta"] > 87600 else f"⏱ 照目前狀況約 {goal_dur(p['eta'])}後達成（{goal_at(now, p['eta'])}）")
+    a = [f"{t} −{F(v)}" for t, v in (("滿倉停產", p["full"]), ("沒準時收", p["idle"]), ("花費", spend)) if v >= 1]
+    out.append(f"📉 每小時產出 {F(rate)}" + (f"，損耗：{'、'.join(a)} → 實際 {'−' if p['net'] < 0 else '+'}{F(abs(p['net']))}" if a else "，目前沒有損耗"))
+    if up is None:
+        out.append("（收成紀錄還不夠，先當作都準時收）")
+    if p["eta_best"] is not None and p["eta_best"] <= 87600 and (p["eta"] is None or p["eta_best"] < p["eta"] * 0.95):
+        out.append(f"💡 一直準時收的話約 {goal_dur(p['eta_best'])}就會達成")
+    if left is None:
+        return out
+    if p["st"] == "late":
+        return out + ["📅 期限已經過了，請重新設定期限"]
+    h = f"📅 期限 {goal_at(now, left)}（剩 {goal_dur(left)}）："
+
+    def up2(x):
+        return f"{F(x)}／時（現在 {F(rate)}，還差 {F(x - rate)}）"
+    if p["st"] == "ok":
+        out.append(h + f"✅ 來得及，會提早 {goal_dur(left - p['eta'])}")
+    elif p["st"] == "tidy":
+        out.append(h + "⚠️ 現在這樣來不及，但產量夠了：一直準時收（開聰明間隔、不要中斷）就來得及")
+    elif p["st"] == "rate":
+        out.append(h + f"❌ 來不及，建議產量升到 {up2(p['need'])}" + (f"；一直準時收的話 {F(p['gross'])}／時就夠" if p["u"] < 0.97 and p["gross"] > rate else ""))
+    elif p["st"] == "both":
+        out.append(h + f"❌ 來不及，建議產量升到 {up2(p['gross'])}，而且要一直準時收")
+    else:
+        out.append(h + f"❌ 辦不到：倉庫最多放 {F(cap)}，產量再高也收不了那麼快" + (f"，期限至少要 {goal_dur(p['min'])}" if p["min"] else ""))
+    if p["every"]:
+        out.append(f"⏲ 收成間隔也要縮到 {int(p['every'])} 秒以內（或開聰明間隔）")
+    return out
+
+
 # ---- 通知 ----
 WEBHOOK_RE = re.compile(r"https://(?:canary\.|ptb\.)?(?:discord|discordapp)\.com/api/webhooks/\d+/[\w-]+/?")
 NTFY_RE = re.compile(r"[A-Za-z0-9_-]{6,64}")
@@ -2899,6 +3073,7 @@ BACKUP_KEYS = {
     "budget_on": _flag, "budget_keep": _num(0, 1e12), "budget_max": _num(0, 1e12),
     "idle_on": _flag, "idle_sec": _num(1, 600),
     "sched_on": _flag, "sched_from": _hm, "sched_to": _hm, "sched_mode": _choice("pause", "slow"), "sched_slow": _num(1, 1440),
+    "goal_res": _choice("gold", "mat"), "goal_target": _num(0, 1e12), "goal_deadline": _num(0, 1e11), "goal_spend": _num(0, 1e9), "goal_done": _flag,
     "alert_on": _flag, "alert_local": _flag, "tray_close": _flag, "auto_update": _flag, "remote_click": _flag,
 }
 
@@ -2929,7 +3104,8 @@ BACKUP_KEYS.update({"retry_on": _flag, "retry_n": _num(1, 5, True), "img_find": 
 PROFILE_KEYS = ("x", "y", "interval", "unit", "jitter", "limit", "restore", "click_now", "auto_rate", "auto_find", "img_find", "btn_img",
                 "rate_gold", "rate_mat", "buy_mode", "buy_every", "buy_offset", "buy_now", "buy_rotate", "buy_slot", "buy_slots",
                 "budget_on", "budget_keep", "budget_max", "sched_on", "sched_from", "sched_to", "sched_mode", "sched_slow",
-                "game_caps", "ocr_rates2", "win")
+                "game_caps", "ocr_rates2", "win",
+                "goal_res", "goal_target", "goal_deadline", "goal_spend", "goal_have", "goal_auto", "goal_done")
 MAX_PROFILES = 8
 
 
@@ -3051,6 +3227,10 @@ def make_handler(app):
                     st["pending"] = (num(d["pending"][0], 0, 1e9), num(d["pending"][1], 0, 1e9))
                 if isinstance(d.get("have"), str) and re.fullmatch(r"\d[\d,]*(?:\.\d+)?[kKmM萬]?", d["have"]):
                     st["have"] = number_floor(d["have"])
+                if isinstance(d.get("haveM"), str) and re.fullmatch(r"\d[\d,]*(?:\.\d+)?[kKmM萬]?", d["haveM"]):
+                    st["have_mat"] = number_floor(d["haveM"])
+                if isinstance(d.get("spend"), (int, float)) and not isinstance(d["spend"], bool):
+                    st["spend"] = num(d["spend"], 0, 1e9)
                 if isinstance(d.get("harvest"), list) and len(d["harvest"]) == 2:
                     g, m = num(d["harvest"][0], 0, 1e9), num(d["harvest"][1], 0, 1e9)
                     t = num(d.get("at", 0), 0, 1e14) / 1000.0
@@ -5399,6 +5579,10 @@ class App:
                 elif now - last_keep >= 20:
                     last_keep = now
                     chrome_keepalive()  # 讓 Chrome 保持打開網頁的輔助功能，收成時讀取才會立即成功
+            try:
+                self.goal_read()
+            except Exception:
+                pass
             time.sleep(5)
 
     def refresh_rate_lbl(self):
@@ -5601,10 +5785,163 @@ class App:
         self.s[key] = v
         save_settings(self.s)
 
+    # ----- 🏁 目標 -----
+    def build_goal(self, f):
+        c = card(f, "🏁 目標", "算出多久會存到；設了期限會建議產量要多少，損耗也算進去。")
+        self.vg = {k: tk.StringVar() for k in ("res", "target", "day", "hour", "have", "spend")}
+        r = row(c)
+        ttk.Combobox(r, textvariable=self.vg["res"], values=("金幣", "建材"), width=5, state="readonly").pack(side="left")
+        lbl(r, " 存到 ").pack(side="left")
+        e = ttk.Entry(r, textvariable=self.vg["target"], width=11)
+        e.pack(side="left")
+        lbl(r, "　期限 ").pack(side="left")
+        ttk.Entry(r, textvariable=self.vg["day"], width=4).pack(side="left")
+        lbl(r, " 天 ").pack(side="left")
+        ttk.Entry(r, textvariable=self.vg["hour"], width=4).pack(side="left")
+        lbl(r, " 小時內").pack(side="left")
+        r = row(c)
+        lbl(r, "現在有 ").pack(side="left")
+        ttk.Entry(r, textvariable=self.vg["have"], width=11).pack(side="left")
+        lbl(r, "　其他花費 每小時 ").pack(side="left")
+        ttk.Entry(r, textvariable=self.vg["spend"], width=9).pack(side="left")
+        lbl(c, "數字可以打 1000000、1M、50萬；+100k＝現在再多 100k。「現在有」留空會自動讀；期限留空＝不設期限。"
+               "擴充功能自動購買花的會自動算，其他花費自己填。", "Muted.TLabel", wraplength=WRAP(), justify="left").pack(anchor="w")
+        r = row(c, (6, 2))
+        RoundBtn(r, text="🏁 設定目標", command=self.set_goal, kind="accent").pack(side="left")
+        RoundBtn(r, text="清除", command=self.drop_goal).pack(side="left", padx=6)
+        self.goal_bar = tk.Canvas(c, height=int(8 * UI_K), bg=PAL["soft"], highlightthickness=0, bd=0)
+        self.goal_lbl = lbl(c, "", wraplength=WRAP(), justify="left")
+        self.goal_lbl.pack(anchor="w", pady=(6, 0))
+        e.bind("<Return>", lambda ev: self.set_goal())
+        self.goal_bar.bind("<Configure>", lambda ev: self.show_goal())
+        self.load_goal()
+
+    def load_goal(self):
+        s, v = self.s, self.vg
+        t, dl, hv = float(s.get("goal_target") or 0), float(s.get("goal_deadline") or 0), s.get("goal_have")
+        v["res"].set("建材" if s.get("goal_res") == "mat" else "金幣")
+        v["target"].set(goal_fmt(t) if t else "")
+        v["spend"].set(goal_fmt(s["goal_spend"]) if s.get("goal_spend") else "")
+        v["have"].set(goal_fmt(hv[0]) if hv else "")
+        h = max(0, round((dl - time.time()) / 3600)) if dl else None
+        v["day"].set("" if h is None else str(h // 24))
+        v["hour"].set("" if h is None else str(h % 24))
+        self.show_goal()
+
+    def set_goal(self):
+        v = {k: x.get().strip() for k, x in self.vg.items()}
+        res = "mat" if v["res"] == "建材" else "gold"
+        n, sp, hv = goal_num(v["target"]), goal_num(v["spend"] or "0"), goal_num(v["have"]) if v["have"] else None
+        try:
+            hours = float(v["day"] or 0) * 24 + float(v["hour"] or 0)
+            if not 0 <= hours <= 87600:
+                raise ValueError
+        except ValueError:
+            return self.goal_lbl.config(text="期限請填 0 以上的數字（最多 10 年）。")
+        if not n or not 0 < n[0] <= 1e12 or not sp or (v["have"] and not hv):
+            return self.goal_lbl.config(text="請填數字，例如 1000000、1M、50萬。")
+        s, now = self.s, time.time()
+        old = s.get("goal_have")
+        if not hv:
+            s["goal_have"] = None
+        elif not (old and s.get("goal_res") == res and goal_fmt(old[0]) == v["have"]):  # 沒改過就照原本填的時間繼續算
+            s["goal_have"] = [hv[0], now]
+        s["goal_res"], s["goal_spend"] = res, sp[0]
+        t = n[0]
+        if n[1]:
+            have = self.goal_now(res)
+            if have is None:
+                return self.goal_lbl.config(text="還讀不到現在有多少：請填「現在有」，或直接填要存到多少。")
+            t += have
+        s.update(goal_target=t, goal_deadline=now + hours * 3600 if hours else 0, goal_done=False)
+        save_settings(s)
+        self.goal_read_at = 0
+        self.load_goal()
+
+    def drop_goal(self):
+        self.s.update(goal_target=0, goal_deadline=0, goal_spend=0, goal_have=None, goal_done=False)
+        save_settings(self.s)
+        self.load_goal()
+
+    def goal_spend(self, res):
+        """每小時花費：擴充功能回報的自動購買平均＋自己填的。"""
+        ext = self.ext_state
+        auto = ext.get("spend", 0) if ext and res == "gold" and time.time() - ext["at"] < 90 else 0
+        return auto + float(self.s.get("goal_spend") or 0)
+
+    def goal_now(self, res):
+        """現在有多少：自己填的或上次讀到的，加上之後收成的、扣掉花費；都沒有回傳 None。"""
+        ext, now, hv = self.ext_state, time.time(), self.s.get("goal_have")
+        if not hv:
+            v = ext.get("have" if res == "gold" else "have_mat") if ext and now - ext["at"] < 90 else None
+            if v is not None:
+                self.s["goal_auto"] = [v, ext["at"], res]
+                return v
+            hv = self.s.get("goal_auto")
+            if not hv or hv[2] != res:
+                return None
+        got = self.log.total(hv[1])[0 if res == "gold" else 1]
+        return max(0.0, hv[0] + got - self.goal_spend(res) * max(0.0, now - hv[1]) / 3600)
+
+    def goal_read(self):
+        """沒有擴充功能時，每 5 分鐘自己讀一次目前有多少（背景執行緒）。"""
+        s, now = self.s, time.time()
+        if not s.get("goal_target") or s.get("goal_have") or now - getattr(self, "goal_read_at", 0) < 300 \
+                or (self.ext_state and now - self.ext_state["at"] < 90):
+            return
+        self.goal_read_at, res = now, s.get("goal_res", "gold")
+        m = read_money()
+        v = m[0 if res == "gold" else 1] if m else self.read_gold() if res == "gold" else None
+        if v is not None:
+            s["goal_auto"] = [v, now, res]
+            save_settings(s)
+
+    def goal_text(self):
+        """回傳 (要顯示的文字, 進度 0～1 或 None)。"""
+        s, now = self.s, time.time()
+        t, res = float(s.get("goal_target") or 0), s.get("goal_res", "gold")
+        if not t:
+            return "還沒設定目標。", None
+        nm, ext = "建材" if res == "mat" else "金幣", self.ext_state
+        have = self.goal_now(res)
+        if have is None:
+            return f"讀不到現在有多少{nm}：請在「現在有」填數字" + ("，或把遊戲畫面露出來等 5 分鐘。" if res == "gold" else "（或裝擴充功能）。"), None
+        st = (ext if ext and now - ext["at"] < 90 else None) or self.rate_state or {}
+        cap = float((s.get("game_caps") or {}).get(res) or (2000 if res == "gold" else 1500))
+        r = st.get(res) or {"rate": (self.ocr.rates() or self.manual_rates() or {}).get(res, 0), "cap": cap}
+        if not r["rate"]:
+            return f"還不知道每小時產多少{nm}：打開遊戲等它讀到，或在「🖱 連點」按「📊 依產量算」先填。", min(1.0, have / t)
+        every = self.clicker.interval_sec() if self.clicker.running and not s.get("auto_rate") else None  # 沒在跑時看紀錄就好
+        up = goal_uptime([x[0] for x in self.log.all_rows() if x[0] > now - 86400], r["rate"], r["cap"], every, now)
+        dl = float(s.get("goal_deadline") or 0)
+        if have >= t and not s.get("goal_done"):
+            s["goal_done"] = True
+            save_settings(s)
+            self.alerts.send("目標達成 🎉", f"{nm}已經存到 {goal_fmt(t)} 了！")
+        return "\n".join(goal_lines(nm, have, t, r["rate"], r["cap"], up, every, self.goal_spend(res), (dl - now) / 3600 if dl else None, now)
+                         ).replace("聰明間隔", "自動判斷"), min(1.0, have / t)
+
+    def show_goal(self):
+        try:
+            text, k = self.goal_text()
+        except Exception as e:
+            text, k = f"目標算不出來：{e}", None
+        if self.goal_lbl.cget("text") != text:
+            self.goal_lbl.config(text=text)
+        b = self.goal_bar
+        if k is None:
+            b.pack_forget()
+            return
+        if not b.winfo_manager():
+            b.pack(fill="x", pady=(6, 0), before=self.goal_lbl)
+        b.delete("all")
+        b.create_rectangle(0, 0, b.winfo_width() * k, int(8 * UI_K), fill=PAL["accent"], outline="")
+
     # ----- 📊 收成紀錄 -----
     GOLD_C, MAT_C = "#B97A00", "#2F6FDE"
 
     def build_log_tab(self, f):
+        self.build_goal(f)
         c = card(f, "📊 收成紀錄", "每次收成收到多少都會記下來。")
         r = row(c)
         self.stat = {}
@@ -5961,6 +6298,7 @@ class App:
         self.refresh_slots()
         self.refresh_steps(0 if self.steps() else None)
         self.refresh_rate_lbl()
+        self.load_goal()
 
     # ----- 📌 右下角圖示 -----
     def start_tray(self):
@@ -6436,6 +6774,8 @@ class App:
         self.bstatus.config(text=self.buyer.status())
         if int(time.time()) != getattr(self, "acct_tick", 0):
             self.acct_tick = int(time.time())
+            if self.acct_tick % 5 == 0 and (self.s.get("goal_target") and (self.cur_tab == 3 or self.acct_tick % 60 == 0)):
+                self.show_goal()
             self.refresh_account()
         if hasattr(self, "remote"):
             watching = time.time() < self.remote.watch_until

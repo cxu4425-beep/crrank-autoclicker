@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from tkinter import filedialog, messagebox, ttk
 
 APP_NAME = "CR Rank 自動收成器"
-APP_VERSION = "2.9.1"
+APP_VERSION = "2.9.2"
 REPO = "cxu4425-beep/crrank-autoclicker"
 GAME_URL = "https://crrank.xpgs25.com/game"
 
@@ -227,6 +227,8 @@ p.innerHTML='<div data-h style="font-weight:bold;cursor:move;user-select:none;di
 '<div data-go2 style="font-size:12px;margin-top:4px;line-height:1.55"></div>'+
 '<div data-ut style="cursor:pointer;user-select:none;margin-top:4px;font-weight:bold">&#128736; 升級清單 <span data-ua>&#9662;</span></div>'+
 '<div data-ub style="display:none"><div style="font-size:12px;opacity:.75;line-height:1.5">填可以做幾個（0＝不做）。打開商店、點一下自己的建築，就會自動加入最新價格。</div><div data-ul style="max-height:min(40vh,260px);overflow:auto;font-size:12px"></div></div></div></div>'+
+'<div style="border-top:1px solid #3a4052;margin-top:6px;padding-top:4px"><div data-lt style="font-weight:bold;cursor:pointer;user-select:none">&#128202; 收成紀錄 <span data-la>&#9662;</span></div>'+
+'<div data-lb style="display:none;font-size:12px;line-height:1.55"></div></div>'+
 '<div style="border-top:1px solid #3a4052;margin-top:6px;padding-top:4px"><div data-xt style="font-weight:bold;cursor:pointer;user-select:none">&#9881;&#65039; 領取與提醒 <span data-xa>&#9662;</span></div>'+
 '<div data-xb style="display:none;font-size:13px">'+
 '<label><input type="checkbox" data-cl> 自動領取任務／成就／補給</label><br>每 <input data-clm type="number" min="5" style="width:52px;font-size:14px"> 分鐘 <button data-cl1 style="font-size:13px">立即領取</button><br>'+
@@ -321,7 +323,7 @@ function newN(){var k=0;for(var x in B.nw)k++;return k;}
 /* 買東西時整個商店的按鈕都會暫時變灰，要等它恢復才能買下一個。買到了沒有，看右下角的「買到了「○○」」提示 */
 var TT={buy:[],at:0,err:'',hv:0};
 function toastSeen(e){if(!e||e.nodeType!=1||p.contains(e)||(e.closest&&e.closest('[role=dialog]')))return;var x=e.textContent||'';if(x.length>300)return;var m=/買到了\s*「([^」]+)」/.exec(x);if(m)TT.buy.push(m[1].trim());
-if(x.indexOf('領取產出')>=0&&Date.now()-TT.hv>5000){TT.hv=Date.now();glog('h',TT.hv);}
+if(x.indexOf('領取產出')>=0&&Date.now()-TT.hv>5000){TT.hv=Date.now();var hs=x.slice(x.indexOf('領取產出')).slice(0,60),hg=/([\d,]+(?:\.\d+)?[kKmM萬]?)\s*金幣/.exec(hs),hm=/([\d,]+(?:\.\d+)?[kKmM萬]?)\s*建材/.exec(hs);glog('h',[TT.hv,hg?num(hg[1]):0,hm?num(hm[1]):0]);logShow();}
 m=/購買失敗([\s\S]{0,40})/.exec(x);if(m)TT.err=m[1].trim()||'購買失敗';
 m=/商店補貨了([\s\S]*)/.exec(x);if(m)restocked(m[1]);}
 /* 右下角「商店補貨了：…」有勾選的商品 → 馬上去買，不用等倒數（普通商品不會出現在提示裡，還是照倒數） */
@@ -415,9 +417,31 @@ q('data-nt').onclick=function(){askPerm();setTimeout(function(){notify('測試�
 if(c.cl)setTimeout(function(){claimAll().then(clSched);},10000);
 if(c.run)setTimeout(start,1500);
 if(c.bon&&c.buy.length)setTimeout(function(){if(!B.on){B.on=true;B.log='自動接續';buyRun().then(bsched);}},4000);
-/* 目標：最近 24 小時的收成時間和自動購買花費記在 crac_log，拿來算損耗 */
-function glRead(){var o=null;try{o=JSON.parse(localStorage.getItem('crac_log')||'null');}catch(e){}if(!o||!o.h||!o.b)o={h:[],b:[],s:Date.now()};var cut=Date.now()-864e5;o.h=o.h.filter(function(t){return t>cut;}).slice(-1500);o.b=o.b.filter(function(r){return r[0]>cut;}).slice(-1500);return o;}
-function glog(k,v){var o=glRead();o[k].push(v);try{localStorage.setItem('crac_log',JSON.stringify(o));}catch(e){}}
+/* crac_log：h＝這個面板看到的收成 [毫秒,金幣,建材]，r＝電腦版（或 Android App）給的紀錄，b＝自動購買花費；收成留 8 天 */
+var GL={s:null,o:null};
+function glRead(){var x=null,o=null;try{x=localStorage.getItem('crac_log');if(x&&x===GL.s)o=GL.o;else o=JSON.parse(x||'null');}catch(e){}if(!o||!o.h||!o.b)o={h:[],b:[],s:Date.now()};if(!o.r)o.r=[];GL.s=x;GL.o=o;
+var n=Date.now(),cut=n-864e5,c8=n-8*864e5;o.h=o.h.map(function(t){return typeof t=='number'?[t,0,0]:t;}).filter(function(r){return r[0]>c8;}).slice(-12000);o.r=o.r.filter(function(r){return r[0]>c8;});o.b=o.b.filter(function(r){return r[0]>cut;}).slice(-1500);return o;}
+function glSave(o){try{var x=JSON.stringify(o);localStorage.setItem('crac_log',x);GL.s=x;GL.o=o;}catch(e){}}
+function glog(k,v){var o=glRead();o[k].push(v);glSave(o);}
+function sameAmt(a,b){var lo=Math.min(a,b),hi=Math.max(a,b);return lo==hi||(lo>=1000&&hi-lo<(hi<1e4?10:hi<1e5?100:1000));}
+/* 兩邊的紀錄合在一起，20 秒內一樣多的是同一次收成（留電腦版的，數字比較準） */
+function glRows(){var o=glRead(),a=o.r.map(function(r){return [r[0],r[1],r[2],1];}).concat(o.h.map(function(r){return [r[0],r[1],r[2],0];})).sort(function(x,y){return x[0]-y[0];}),out=[];
+a.forEach(function(r){for(var i=out.length-1;i>=0&&r[0]-out[i][0]<=20000;i--){var e=out[i];if(e[3]!=r[3]&&((sameAmt(e[1],r[1])&&sameAmt(e[2],r[2]))||(!r[3]&&!(r[1]+r[2]))||(!e[3]&&!(e[1]+e[2])))){if(r[3])out[i]=r;return;}}out.push(r);});return out;}
+/* 和電腦版同步：logReq＝要送過去的（還沒送過的），logGot＝收到回覆 */
+function logReq(){var o=glRead();return {id:o.id||'',ver:o.ver||'',rows:o.h.filter(function(r){return r[0]>(o.u||0)&&r[1]+r[2]>0;}).slice(0,3000).map(function(r){return [r[0]/1000,r[1],r[2]];})};}
+function logGot(res,req){if(!res||!res.id)return false;var o=glRead();if(res.id!=o.id){o.id=res.id;o.ver='';o.u=0;glSave(o);return true;}
+if(res.cleared){var cl=res.cleared*1000;o.h=o.h.filter(function(r){return r[0]>cl;});o.r=o.r.filter(function(r){return r[0]>cl;});}
+if(req.rows.length)o.u=Math.max(o.u||0,Math.round(req.rows[req.rows.length-1][0]*1000));if(res.all)o.h=[];
+if(res.rows)o.r=res.rows.map(function(r){return [Math.round(r[0]*1000),r[1],r[2]];});o.ver=res.ver;o.at=Date.now();o.app=res.app||'電腦版';glSave(o);logShow();return req.rows.length>=3000;}
+function logShow(){var b=q('data-lb');if(b.style.display=='none')return;var o=glRead(),a=glRows().filter(function(r){return r[1]+r[2]>0;}),d=new Date();d.setHours(0,0,0,0);var t0=d.getTime();d.setDate(d.getDate()-6);var t7=d.getTime(),L=[],F=goalFmt;
+function sum(x){var g=0,m=0;x.forEach(function(r){g+=r[1];m+=r[2];});return [g,m];}
+var td=a.filter(function(r){return r[0]>=t0;}),wk=a.filter(function(r){return r[0]>=t7;}),s1=sum(td),s7=sum(wk),sp=td.length?(td[td.length-1][0]-td[0][0])/36e5:0;
+if(sp>=1/6){var sh=sum(td.slice(1));L.push('今天平均每小時：🪙 '+F(sh[0]/sp)+'　📦 '+F(sh[1]/sp));}
+L.push('今天：🪙 '+F(s1[0])+'　📦 '+F(s1[1])+'（'+td.length+' 次）');L.push('最近 7 天：🪙 '+F(s7[0])+'　📦 '+F(s7[1])+'（'+wk.length+' 次）');
+a.slice(-5).reverse().forEach(function(r){L.push('・'+goalAt(r[0]/1000,0)+'　+'+F(r[1])+'／+'+F(r[2]));});if(!a.length)L.push('還沒有紀錄，收成一次就會出現');
+L.push(o.at&&Date.now()-o.at<15e4?'🔄 已和'+(o.app||'電腦版')+'同步（'+new Date(o.at).toTimeString().slice(0,5)+'）':G.ext?'⚪ 電腦版沒開，打開後會自動補上':window.CRAndroid?'':'要和電腦版同步，請用擴充功能');
+b.innerHTML='';L.forEach(function(x){if(!x)return;var e=document.createElement('div');e.textContent=x;b.appendChild(e);});}
+function appLog(){try{if(window.CRAndroid&&CRAndroid.harvestLog){var rq=logReq(),x=JSON.parse(CRAndroid.harvestLog(rq.id=='app'?rq.ver:''));if(logGot(x,rq))logGot(x,rq);}}catch(e){}}
 function buyPerHour(){if(!B.on)return 0;var o=glRead(),s=0;o.b.forEach(function(r){s+=r[1];});return s/Math.min(24,Math.max(3,(Date.now()-o.s)/36e5));}
 /*goal*/
 function goalNum(t){var m=/^(\+?)\s*(\d[\d,]*(?:\.\d+)?|\.\d+)\s*([kKmMbB萬億]?)$/.exec(String(t).trim());if(!m)return null;var u={'':1,k:1e3,m:1e6,b:1e9,'萬':1e4,'億':1e8}[m[3].toLowerCase()];return {v:parseFloat(m[2].replace(/,/g,''))*u,add:!!m[1]};}
@@ -462,10 +486,12 @@ return L.concat(goalUpLines(nm,onm,rate,r,left,now,opts.length>0));}
 /*goal-end*/
 function goalShow(){var g=c.goal,out=q('data-go2'),bar=q('data-gp');bar.style.display=g?'':'none';if(!g){out.textContent=G.msg;return;}
 var nm=g.k=='mat'?'建材':'金幣',r=resInfo(nm),h=resNow(nm);if(!r||h===null){out.textContent='讀不到'+nm+'，進到遊戲畫面就會開始算';return;}
-var now=Date.now()/1000,ev=t&&!(c.smart&&c.mode=='auto')?c.iv:null,sp=(g.k=='gold'?buyPerHour():0)+(g.x||0),up=goalUp(glRead().h.map(function(t){return t/1000;}),r.rate,r.cap,ev,now);
+var now=Date.now()/1000,ev=t&&!(c.smart&&c.mode=='auto')?c.iv:null,sp=(g.k=='gold'?buyPerHour():0)+(g.x||0),up=goalUp(glRows().map(function(r){return r[0]/1000;}),r.rate,r.cap,ev,now);
 bar.firstChild.style.width=Math.min(100,h/g.t*100)+'%';out.innerHTML='';goalLines(nm,h,g.t,r.rate,r.cap,up,ev,sp,g.dl?(g.dl/1000-now)/3600:null,now,g.k=='mat'?'金幣':'建材',resNow(g.k=='mat'?'金幣':'建材'),upOpts(g.k)).forEach(function(x){var d=document.createElement('div');d.textContent=x;out.appendChild(d);});
 if(h>=g.t&&!g.done){g.done=true;save();notify('🎉 目標達成',nm+'已經存到 '+goalFmt(g.t)+' 了！');}}
-var G={msg:'設定想存到多少，會算出多久達成'};
+var G={msg:'設定想存到多少，會算出多久達成',ext:false};
+q('data-lt').onclick=function(){var b=q('data-lb'),o=b.style.display=='none';b.style.display=o?'':'none';q('data-la').innerHTML=o?'&#9652;':'&#9662;';logShow();};
+setTimeout(appLog,3000);setInterval(function(){appLog();logShow();},30000);
 function upList(){var l=q('data-ul');if(q('data-ub').style.display=='none'||l.contains(document.activeElement))return;var top=l.scrollTop,k=q('data-gk').value,a=upOpts(k,true);l.innerHTML='';
 a.forEach(function(o){var d=document.createElement('label');d.style.cssText='display:flex;align-items:center;gap:5px;line-height:1.4;margin:3px 0';var t=document.createElement('span');t.style.flex='1';t.textContent=o.n;var s=document.createElement('div');s.style.opacity='.65';s.textContent=(o.c?goalFmt(o.c):'免費')+' → +'+goalFmt(o.d)+'／時'+(o.c?'，'+goalDur(o.c/o.d)+'回本':'');t.appendChild(s);
 var i=document.createElement('input');i.type='number';i.min=0;i.value=o.q;i.style.cssText='width:48px;font-size:13px';i.onchange=function(){var v=Math.min(2000,Math.max(0,Math.floor(+i.value||0)));i.value=v;c.up[o.n][6]=v;save();goalShow();};d.appendChild(t);d.appendChild(i);l.appendChild(d);});l.scrollTop=top;}
@@ -488,7 +514,7 @@ function mini(){var on=!!t||B.on||c.cl;q('data-ms').textContent=c.min?(on?'🟢'
 setInterval(mini,1000);
 if(c.closed){c.closed=false;c.min=true;}  /* 關掉後重新載入：只顯示收起的小條，不擋畫面 */
 setMin(!!c.min);mini();
-window.__crac={spend:buyPerHour,ups:function(){return c.up;},show:function(){c.closed=false;p.style.display='';setMin(false);place();showMk();},stop:function(){stop();bstop();},tick:wake,
+window.__crac={spend:buyPerHour,ups:function(){return c.up;},logReq:function(){G.ext=true;return logReq();},logGot:logGot,show:function(){c.closed=false;p.style.display='';setMin(false);place();showMk();},stop:function(){stop();bstop();},tick:wake,
 ensureHarvest:function(){if(t)return;c.mode='auto';for(var j=0;j<rs.length;j++)rs[j].checked=rs[j].value=='auto';start();},
 stopHarvest:function(){if(t)stop();}};
 })();
@@ -1693,10 +1719,28 @@ chrome.runtime.onMessage.addListener(m => {
     if (cracPort && await cracPost(cracPort, body)) return;
     cracPort = 0;
     for (let i = 0; i < 20; i++) { if (await cracPost(8765 + i, body)) { cracPort = 8765 + i; return; } }
-    cracNext = Date.now() + 5 * 60 * 1000;  // 電腦版沒開：5 分鐘後再找
+    cracNext = Date.now() + 60 * 1000;  // 電腦版沒開：1 分鐘後再找
     if (m.state && m.state.harvest) cracQueue.push(m.state);
   })().then(async () => { while (cracPort && cracQueue.length) { if (!await cracPost(cracPort, JSON.stringify(cracQueue[0]))) break; cracQueue.shift(); } })
     .finally(() => { cracBusy = false; });
+});
+// 收成紀錄雙向同步：面板還沒送過的紀錄 → 電腦版；電腦版（含登入帳號的其他裝置）的紀錄 → 面板
+async function cracLog(p, body) {
+  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 4000);
+  try {
+    const r = await fetch(`http://127.0.0.1:${p}/api/ext_log`, { method: 'POST', signal: ac.signal, headers: { 'X-CRAC': '1', 'Content-Type': 'application/json' }, body });
+    return r.ok ? await r.json() : null;
+  } catch (e) { return null; } finally { clearTimeout(t); }
+}
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (!m || m.type !== 'crac-log') return;
+  (async () => {
+    const body = JSON.stringify(m.req);
+    let r = cracPort ? await cracLog(cracPort, body) : null;
+    for (let i = 0; !r && i < 20; i++) { r = await cracLog(8765 + i, body); if (r) cracPort = 8765 + i; }
+    reply(r);
+  })();
+  return true;  // 等一下才回覆
 });
 chrome.alarms.onAlarm.addListener(async a => {
   if (a.name !== 'crac-tick') return;
@@ -1737,9 +1781,17 @@ EXT_RATES_JS = r"""
     var seg=t.slice(i,i+60),g=/([\d,]+(?:\.\d+)?[kKmM萬]?)\s*金幣/.exec(seg),b=/([\d,]+(?:\.\d+)?[kKmM萬]?)\s*建材/.exec(seg);if(!g&&!b)return;
     var h=[g?n(g[1]):0,b?n(b[1]):0],k=h.join('/')+'@'+Math.floor(Date.now()/5000);if(k===lastT)return;lastT=k;
     try{var r=chrome.runtime.sendMessage({type:'crac-rates',state:{harvest:h,at:Date.now()}});if(r&&r.catch)r.catch(function(){});}catch(x){}
-    setTimeout(report,1500);
+    setTimeout(report,1500);setTimeout(function(){syncLog();},2500);
   });});}).observe(document.documentElement,{childList:true,subtree:true});
-  setTimeout(report,3000);setInterval(report,30000);
+  var syncing=0;
+  function syncLog(n){
+    if(!window.__crac||!window.__crac.logReq||(syncing&&Date.now()-syncing<120000))return;syncing=Date.now();
+    try{var rq=window.__crac.logReq();chrome.runtime.sendMessage({type:'crac-log',req:rq},function(res){
+      syncing=0;if(chrome.runtime.lastError||!res)return;
+      var more=window.__crac.logGot(res,rq);if(more&&(n||0)<9)syncLog((n||0)+1);  /* 第一次連到這台電腦版：從頭送一次 */
+    });}catch(e){syncing=0;}
+  }
+  setTimeout(report,3000);setInterval(report,30000);setTimeout(function(){syncLog();},4000);setInterval(function(){syncLog();},60000);
   chrome.runtime.onMessage.addListener(function(m){if(m&&m.type==='crac-tick')report();});
 })();
 """
@@ -2574,8 +2626,10 @@ class HarvestLog:
         self.path = path or os.path.join(os.path.dirname(SETTINGS_FILE), "crrank_harvest_log.jsonl")
         self.lock = threading.Lock()
         self.rows = []
+        self.changes = 0
         self.cloud, self.cloud_ver = {}, 0  # 登入帳號後，其他裝置的紀錄 {裝置: {天: [[時間, 金幣, 建材]…]}}
         self._all = (None, [])
+        self.id, self.cleared = "", 0.0  # 這份紀錄的編號、上次清除的時間（擴充功能同步用）
         old = 0
         cut = time.time() - self.KEEP_DAYS * 86400
         try:
@@ -2583,6 +2637,9 @@ class HarvestLog:
                 for line in f:
                     try:
                         d = json.loads(line)
+                        if "id" in d:
+                            self.id, self.cleared = str(d["id"])[:40], float(d.get("cleared") or 0)
+                            continue
                         r = (float(d["t"]), float(d["g"]), float(d["m"]))
                     except (ValueError, KeyError, TypeError):
                         continue
@@ -2593,13 +2650,15 @@ class HarvestLog:
         except OSError:
             pass
         self.rows.sort()
-        if old:
+        if old or not self.id:
+            self.id = self.id or secrets.token_hex(8)
             self._rewrite()
 
     def _rewrite(self):
         try:
             tmp = self.path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"id": self.id, "cleared": self.cleared}) + "\n")
                 for t, g, m in self.rows:
                     f.write(json.dumps({"t": round(t), "g": g, "m": m}) + "\n")
             os.replace(tmp, self.path)
@@ -2608,28 +2667,66 @@ class HarvestLog:
 
     def add(self, t, g, m):
         """同一次收成可能從畫面和擴充功能各來一次：20 秒內一樣的數量只記一次。"""
+        return self.merge([(t, g, m)]) > 0
+
+    def merge(self, rows):
+        """加進一批紀錄（可以是以前的），已經有的、清除以前的不加；回傳加了幾筆。"""
+        import bisect
         with self.lock:
-            if any(abs(t - r[0]) <= 20 and same_amount(r[1], g) and same_amount(r[2], m) for r in self.rows[-5:]):
-                return False
-            self.rows.append((t, float(g), float(m)))
-            try:
-                with open(self.path, "a", encoding="utf-8") as f:
-                    f.write(json.dumps({"t": round(t), "g": g, "m": m}) + "\n")
-            except OSError:
-                pass
-            return True
+            cut, n, tail = max(self.cleared, time.time() - self.KEEP_DAYS * 86400), 0, []
+            for t, g, m in rows:
+                t, g, m = float(t), float(g), float(m)
+                if t <= cut:
+                    continue
+                i = bisect.bisect_left(self.rows, (t - 20,))
+                while i < len(self.rows) and self.rows[i][0] <= t + 20:
+                    if same_amount(self.rows[i][1], g) and same_amount(self.rows[i][2], m):
+                        break
+                    i += 1
+                else:
+                    n += 1
+                    if tail is not None and (not self.rows or t >= self.rows[-1][0]):
+                        self.rows.append((t, g, m))
+                        tail.append((t, g, m))
+                    else:
+                        bisect.insort(self.rows, (t, g, m))
+                        tail = None  # 插在中間 → 整份重寫
+            if tail is None:
+                self._rewrite()
+            elif tail:
+                try:
+                    with open(self.path, "a", encoding="utf-8") as f:
+                        for t, g, m in tail:
+                            f.write(json.dumps({"t": round(t), "g": g, "m": m}) + "\n")
+                except OSError:
+                    pass
+            if n:
+                self.changes += 1
+            return n
 
     def clear(self):
         with self.lock:
-            self.rows = []
+            self.rows, self.cleared = [], time.time()
+            self.changes += 1
             self._rewrite()
+
+    def for_panel(self, ver, days=8):
+        """給擴充功能面板的紀錄（最近 8 天，含其他裝置）；和上次一樣（ver 沒變）就不附內容。"""
+        since = time.time() - days * 86400
+        rows = [[round(r[0], 1), r[1], r[2]] for r in self.all_rows() if r[0] > since]
+        v = f"{len(rows)}:{rows[-1][0] if rows else 0}:{sum(r[1] + r[2] for r in rows):.0f}"
+        out = {"id": self.id, "ver": v, "cleared": self.cleared}
+        if v != ver:
+            out["rows"] = rows
+        return out
 
     def drop_until(self, t):
         """刪掉 t（含）以前的紀錄：在別的裝置按了「清除紀錄」。"""
         with self.lock:
             keep = [r for r in self.rows if int(r[0]) > t]
-            if len(keep) != len(self.rows):
-                self.rows = keep
+            if len(keep) != len(self.rows) or t > self.cleared:
+                self.rows, self.cleared = keep, max(self.cleared, float(t))
+                self.changes += 1
                 self._rewrite()
 
     def set_cloud(self, cloud):
@@ -2638,7 +2735,7 @@ class HarvestLog:
 
     @property
     def ver(self):
-        return len(self.rows), self.cloud_ver
+        return len(self.rows), self.cloud_ver, self.changes
 
     def all_rows(self):
         """這台＋其他裝置的紀錄，照時間排：(時間, 金幣, 建材, 裝置)，這台的裝置是空字串。同一次收成兩台都記到只算一次。"""
@@ -3353,12 +3450,13 @@ def make_handler(app):
             import math
             self.connection.settimeout(5)
             origin = self.headers.get("Origin", "")
-            if urllib.parse.urlparse(self.path).path != "/api/ext_rates" or self.client_address[0] != "127.0.0.1" \
+            path = urllib.parse.urlparse(self.path).path
+            if path not in ("/api/ext_rates", "/api/ext_log") or self.client_address[0] != "127.0.0.1" \
                     or self.headers.get("X-CRAC") != "1" or (origin and not origin.startswith("chrome-extension://")):
                 return self._send(404, "not found", "text/plain")
             try:
                 n = int(self.headers.get("Content-Length") or 0)
-                if not 0 < n <= 32768:
+                if not 0 < n <= (262144 if path == "/api/ext_log" else 32768):
                     raise ValueError
                 d = json.loads(self.rfile.read(n).decode("utf-8"))
                 if not isinstance(d, dict):
@@ -3369,6 +3467,15 @@ def make_handler(app):
                     if not (math.isfinite(v) and lo <= v <= hi):
                         raise ValueError
                     return v
+                if path == "/api/ext_log":
+                    rows, now = d.get("rows"), time.time()
+                    if not isinstance(rows, list) or len(rows) > 3000:
+                        raise ValueError
+                    rows = [(num(r[0], 0, 1e11), num(r[1], 0, 1e9), num(r[2], 0, 1e9)) for r in rows]
+                    # 第一次連到這份紀錄（編號不一樣）→ 先只回編號，面板會從頭送一次
+                    if str(d.get("id", "")) == app.log.id and app.log.merge([r for r in rows if r[0] <= now + 60 and r[1] + r[2] > 0]):
+                        app.log_changed()
+                    return self._send(200, json.dumps(app.log.for_panel(str(d.get("ver", "")))), "application/json")
                 st = {}
                 for k in ("gold", "mat"):
                     if isinstance(d.get(k), dict):
@@ -5703,7 +5810,13 @@ class App:
 
     def record(self, t, g, m):
         if (g or m) and self.log.add(t, g, m):
+            self.log_changed()
+
+    def log_changed(self):
+        try:
             self.root.after(0, self.refresh_log)
+        except RuntimeError:
+            pass  # 程式剛打開、視窗還沒準備好：打開後本來就會重新整理
 
     def on_ext_harvest(self, t, g, m):
         """擴充功能看到一次「領取產出」（面板、手動或這個程式點的）。"""
@@ -6262,7 +6375,7 @@ class App:
 
     def build_log_tab(self, f):
         self.build_goal(f)
-        c = card(f, "📊 收成紀錄", "每次收成收到多少都會記下來。")
+        c = card(f, "📊 收成紀錄", "每次收成收到多少都會記下來，擴充功能面板收的也會同步過來。")
         r = row(c)
         self.stat = {}
         for i, (k, t) in enumerate((("hour", "今天平均每小時"), ("today", "今天"), ("week", "最近 7 天"), ("all", "全部（180 天內）"))):
@@ -6401,7 +6514,7 @@ class App:
     def clear_log(self):
         n, cloud = len(self.log.all_rows()), self.acct.logged_in
         if not n or not messagebox.askyesno(APP_NAME, f"確定要清除全部 {n} 筆收成紀錄嗎？這個動作不能復原。"
-                                            + ("\n\n已登入帳號：雲端和所有裝置上的紀錄都會一起清掉。" if cloud else "")):
+                                            + ("\n\n擴充功能面板上的紀錄也會一起清掉。" + ("\n已登入帳號：雲端和所有裝置上的紀錄都會一起清掉。" if cloud else ""))):
             return
 
         def done(err=""):

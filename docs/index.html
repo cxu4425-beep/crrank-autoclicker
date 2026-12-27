@@ -139,7 +139,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
 <main class="wrap">
   <div class="hero">
     <div>
-      <span class="pill">目前版本 <b id="cur-ver">v2.9.1</b> · 免費、開源</span>
+      <span class="pill">目前版本 <b id="cur-ver">v2.9.2</b> · 免費、開源</span>
       <h1>知識領土的<span class="hl">自動收成</span>小幫手</h1>
       <p class="lead">定時幫你點「收成」、補貨時自動買商店的東西。電腦、Android、iPhone 都能用，設定一次就能一直掛著。</p>
       <div class="dl">
@@ -181,7 +181,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
       <div class="card"><div class="ic">🛒</div><h3>自動購買</h3><p>勾選要買的商品，或照順序點「物品 → 商店 → 分類 → 購買」。每樣最多買到庫存數量，缺貨就停。</p></div>
       <div class="card"><div class="ic">⏰</div><h3>補貨時自動買</h3><p>商店每 5 分鐘補貨，可設定補貨後幾秒去買，或每 N 分鐘檢查一次。</p></div>
       <div class="card"><div class="ic">💰</div><h3>購買預算</h3><p>設定至少留多少金幣、每輪最多花多少，超過就不買；讀不到金幣時也不買。</p></div>
-      <div class="card"><div class="ic">📊</div><h3>收成紀錄</h3><p>今天平均每小時賺多少、今天和最近 7 天的總量，加上每小時和每天的長條圖；遙控頁面上也看得到。</p></div>
+      <div class="card"><div class="ic">📊</div><h3>收成紀錄</h3><p>今天平均每小時賺多少、今天和最近 7 天的總量，加上每小時和每天的長條圖；擴充功能面板和電腦版的紀錄會互相同步，遙控頁面上也看得到。</p></div>
       <div class="card"><div class="ic">🏁</div><h3>目標和期限</h3><p>設定想存到多少，算出多久會達成。想更快的話，會建議產量升到多少、升級什麼、花多少錢、多久回本，期限可以用日曆選。</p></div>
       <div class="card"><div class="ic">🚨</div><h3>出問題就通知</h3><p>連續幾輪沒收到、遊戲被擋住或關掉時，用電腦通知、Discord 或手機 ntfy App 告訴你。</p></div>
       <div class="card"><div class="ic">🛠</div><h3>沒收到會自己處理</h3><p>點完確認金幣有沒有增加，沒收到就再點；還是不行就關掉擋住的視窗，或重新整理遊戲（電腦版）。</p></div>
@@ -279,6 +279,8 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
       <p>電腦版預設就開著：在 Chrome／Edge（或安裝成 App 的視窗）打開知識領土就好，不用登入、不用裝東西。程式會透過 Windows 的輔助功能介面讀畫面上的「+產量/時」和「收成 +x/y」，每次收完自動算下一次。Android 要把無障礙服務關掉再打開一次，讓它可以讀取畫面文字。讀不到遊戲時會改用你設定的固定間隔。</p></details>
     <details class="faq"><summary>聰明間隔是怎麼算的？</summary>
       <p>遊戲上方的金幣、建材會寫「每小時產出」，沒收成的產出最多累積金幣 2000、建材 1500，滿了就停產。聰明間隔會算哪一種先到 90%，在那之前收一次（例如每小時 2577 金幣 → 約 41 分鐘）。</p></details>
+    <details class="faq"><summary>擴充功能和電腦版的收成紀錄怎麼同步？（v2.9.2）</summary>
+      <p>同一台電腦上打開電腦版、開著遊戲分頁就會自動同步，不用設定：剛收成幾秒內送過去，平常每分鐘對一次。電腦版沒開時面板會先記著（最多 8 天），打開後自動補上。同一次收成兩邊都記到只算一次。在電腦版按「清除紀錄」，面板上的也會一起清掉。資料只在這台電腦裡傳，不經過網路。</p></details>
     <details class="faq"><summary>升級建議是怎麼算的？多久回本？（v2.9.1）</summary>
       <p>到「升級清單」填每一種你可以做幾個，程式從回本最快的開始一個一個加，只用你現在手上的錢，找出最早達成目標的組合；有期限又來不及時，找剛好趕得上、花最少的組合。會寫兩個時間：<b>存款回到升級前</b>＝把花掉的錢存回來；<b>回本</b>＝多出來的產量已經抵掉花費，從這時候開始進度超過不升級。</p>
       <p>裝了擴充功能的話，打開商店、點一下自己的建築，就會自動讀價格、每小時多多少和背包裡的地形卡；沒裝可以自己加。土地等級不夠要先強化、有沒有空地可以放，程式不知道，請自己填對數量。</p></details>
@@ -295,7 +297,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
     <details class="faq"><summary>兩個帳號要怎麼設定？（v2.8）</summary>
       <p>在「🖱 連點」最上面的「👤 設定組」按「＋ 新增」，改好這個帳號的間隔、購買和時段。兩個遊戲視窗同時開著的話，每組各按一次「🪟 選遊戲視窗」指定要點哪一個。一次只會跑目前這一組；收成紀錄是合在一起算的。</p></details>
     <details class="faq"><summary>帳號同步怎麼用？（v2.7）</summary>
-      <p>電腦版在「🖱 連點」分頁往下找「☁ 帳號同步」，按「用 Discord 登入」，瀏覽器上的代碼和程式一樣就按確認；Android App 也在「連點」分頁，用同一個 Discord 帳號登入就好。iPhone 或別台電腦可以在<a href="remote.html">遙控頁面</a>登入，看狀態、開始／停止和總紀錄。改設定通常幾秒內就會同步。座標和購買步驟每台不一樣，不會同步。看實時畫面和點畫面還是要掃 QR Code。網頁面板（書籤、使用者腳本、擴充功能）沒有同步。</p></details>
+      <p>電腦版在「🖱 連點」分頁往下找「☁ 帳號同步」，按「用 Discord 登入」，瀏覽器上的代碼和程式一樣就按確認；Android App 也在「連點」分頁，用同一個 Discord 帳號登入就好。iPhone 或別台電腦可以在<a href="remote.html">遙控頁面</a>登入，看狀態、開始／停止和總紀錄。改設定通常幾秒內就會同步。座標和購買步驟每台不一樣，不會同步。看實時畫面和點畫面還是要掃 QR Code。擴充功能面板的收成紀錄會透過同一台電腦的電腦版一起同步；書籤和使用者腳本沒有。</p></details>
     <details class="faq"><summary>手機和電腦會不會同時搶著收成？（v2.7）</summary>
       <p>不會。登入同一個帳號後，後來開始的那台會繼續，先開始的會自己停下來並寫「已交給…收成」。如果兩台是玩不同的遊戲帳號，兩台都到「⚙ 設定」取消勾選「只留後來開始的那台」。</p></details>
   </section>
@@ -311,7 +313,21 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
     <div class="log">
 
       <div class="ver latest">
-        <h3>v2.9.1 <span class="date">2026-12-27</span> <span class="badge">最新</span></h3>
+        <h3>v2.9.2 <span class="date">2026-12-27</span> <span class="badge">最新</span></h3>
+        <p class="sum">擴充功能面板和電腦版的收成紀錄互相同步。</p>
+        <ul>
+          <li>🔄 面板收的會記到電腦版，電腦版收的面板也看得到；同一次收成只算一次</li>
+          <li>📥 電腦版沒開時收的，打開後會自動補上（最多 8 天）</li>
+          <li>📊 面板新增「收成紀錄」：今天平均每小時、今天、最近 7 天和最近 5 次；Android「內建遊戲」的面板會顯示 App 的紀錄</li>
+          <li>🗑 在電腦版清除紀錄，面板上的也會一起清掉</li>
+          <li>🏁 面板的目標改用兩邊合在一起的紀錄，算得更準</li>
+          <li>⚠️ 更新後請到 chrome://extensions 按「重新載入」，再重新整理遊戲</li>
+        </ul>
+        <div class="rels"><a href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/tag/v2.9.2">查看 v2.9.2 →</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/download/v2.9.2/source-code.txt">📄 原始碼 txt</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/archive/refs/tags/v2.9.2.zip">📦 原始碼 zip</a></div>
+      </div>
+
+      <div class="ver">
+        <h3>v2.9.1 <span class="date">2026-12-27</span></h3>
         <p class="sum">目標會建議升級什麼、花多少、多久回本；期限可以用日曆選。</p>
         <ul>
           <li>🚀 想更快達成：建議產量升到多少、升級哪些東西各幾個、總共要花多少金幣和建材</li>

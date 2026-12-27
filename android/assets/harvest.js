@@ -8,7 +8,7 @@ var t=null,tick=null,n=0,next=0,last='';
 var p=document.createElement('div');
 p.style.cssText='position:fixed;z-index:2147483647;background:#1e2230;color:#fff;font:14px sans-serif;padding:10px;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.45);width:220px;max-height:85vh;overflow:auto;touch-action:none;line-height:1.7';
 p.innerHTML='<div data-h style="font-weight:bold;cursor:move;user-select:none;display:flex;align-items:center;gap:4px;min-height:34px">'+
-'<span style="flex:1;white-space:nowrap">&#9776; 自動收成 <span data-ms style="font-size:12px"></span> <span data-vl style="font-weight:normal;font-size:11px;opacity:.6">v2.9.1</span></span>'+
+'<span style="flex:1;white-space:nowrap">&#9776; 自動收成 <span data-ms style="font-size:12px"></span> <span data-vl style="font-weight:normal;font-size:11px;opacity:.6">v2.9.2</span></span>'+
 '<span data-hb data-mn title="收起（繼續執行）" style="cursor:pointer;font-size:18px;line-height:1;padding:10px 14px;border-radius:8px;background:#2d3346">&#8211;</span>'+
 '<span data-hb data-x title="關閉（停止全部）" style="cursor:pointer;font-size:18px;line-height:1;padding:10px 14px;border-radius:8px;background:#3a2d36">&#10005;</span></div>'+
 '<div data-body>'+
@@ -36,6 +36,8 @@ p.innerHTML='<div data-h style="font-weight:bold;cursor:move;user-select:none;di
 '<div data-go2 style="font-size:12px;margin-top:4px;line-height:1.55"></div>'+
 '<div data-ut style="cursor:pointer;user-select:none;margin-top:4px;font-weight:bold">&#128736; 升級清單 <span data-ua>&#9662;</span></div>'+
 '<div data-ub style="display:none"><div style="font-size:12px;opacity:.75;line-height:1.5">填可以做幾個（0＝不做）。打開商店、點一下自己的建築，就會自動加入最新價格。</div><div data-ul style="max-height:min(40vh,260px);overflow:auto;font-size:12px"></div></div></div></div>'+
+'<div style="border-top:1px solid #3a4052;margin-top:6px;padding-top:4px"><div data-lt style="font-weight:bold;cursor:pointer;user-select:none">&#128202; 收成紀錄 <span data-la>&#9662;</span></div>'+
+'<div data-lb style="display:none;font-size:12px;line-height:1.55"></div></div>'+
 '<div style="border-top:1px solid #3a4052;margin-top:6px;padding-top:4px"><div data-xt style="font-weight:bold;cursor:pointer;user-select:none">&#9881;&#65039; 領取與提醒 <span data-xa>&#9662;</span></div>'+
 '<div data-xb style="display:none;font-size:13px">'+
 '<label><input type="checkbox" data-cl> 自動領取任務／成就／補給</label><br>每 <input data-clm type="number" min="5" style="width:52px;font-size:14px"> 分鐘 <button data-cl1 style="font-size:13px">立即領取</button><br>'+
@@ -130,7 +132,7 @@ function newN(){var k=0;for(var x in B.nw)k++;return k;}
 /* 買東西時整個商店的按鈕都會暫時變灰，要等它恢復才能買下一個。買到了沒有，看右下角的「買到了「○○」」提示 */
 var TT={buy:[],at:0,err:'',hv:0};
 function toastSeen(e){if(!e||e.nodeType!=1||p.contains(e)||(e.closest&&e.closest('[role=dialog]')))return;var x=e.textContent||'';if(x.length>300)return;var m=/買到了\s*「([^」]+)」/.exec(x);if(m)TT.buy.push(m[1].trim());
-if(x.indexOf('領取產出')>=0&&Date.now()-TT.hv>5000){TT.hv=Date.now();glog('h',TT.hv);}
+if(x.indexOf('領取產出')>=0&&Date.now()-TT.hv>5000){TT.hv=Date.now();var hs=x.slice(x.indexOf('領取產出')).slice(0,60),hg=/([\d,]+(?:\.\d+)?[kKmM萬]?)\s*金幣/.exec(hs),hm=/([\d,]+(?:\.\d+)?[kKmM萬]?)\s*建材/.exec(hs);glog('h',[TT.hv,hg?num(hg[1]):0,hm?num(hm[1]):0]);logShow();}
 m=/購買失敗([\s\S]{0,40})/.exec(x);if(m)TT.err=m[1].trim()||'購買失敗';
 m=/商店補貨了([\s\S]*)/.exec(x);if(m)restocked(m[1]);}
 /* 右下角「商店補貨了：…」有勾選的商品 → 馬上去買，不用等倒數（普通商品不會出現在提示裡，還是照倒數） */
@@ -224,9 +226,31 @@ q('data-nt').onclick=function(){askPerm();setTimeout(function(){notify('測試�
 if(c.cl)setTimeout(function(){claimAll().then(clSched);},10000);
 if(c.run)setTimeout(start,1500);
 if(c.bon&&c.buy.length)setTimeout(function(){if(!B.on){B.on=true;B.log='自動接續';buyRun().then(bsched);}},4000);
-/* 目標：最近 24 小時的收成時間和自動購買花費記在 crac_log，拿來算損耗 */
-function glRead(){var o=null;try{o=JSON.parse(localStorage.getItem('crac_log')||'null');}catch(e){}if(!o||!o.h||!o.b)o={h:[],b:[],s:Date.now()};var cut=Date.now()-864e5;o.h=o.h.filter(function(t){return t>cut;}).slice(-1500);o.b=o.b.filter(function(r){return r[0]>cut;}).slice(-1500);return o;}
-function glog(k,v){var o=glRead();o[k].push(v);try{localStorage.setItem('crac_log',JSON.stringify(o));}catch(e){}}
+/* crac_log：h＝這個面板看到的收成 [毫秒,金幣,建材]，r＝電腦版（或 Android App）給的紀錄，b＝自動購買花費；收成留 8 天 */
+var GL={s:null,o:null};
+function glRead(){var x=null,o=null;try{x=localStorage.getItem('crac_log');if(x&&x===GL.s)o=GL.o;else o=JSON.parse(x||'null');}catch(e){}if(!o||!o.h||!o.b)o={h:[],b:[],s:Date.now()};if(!o.r)o.r=[];GL.s=x;GL.o=o;
+var n=Date.now(),cut=n-864e5,c8=n-8*864e5;o.h=o.h.map(function(t){return typeof t=='number'?[t,0,0]:t;}).filter(function(r){return r[0]>c8;}).slice(-12000);o.r=o.r.filter(function(r){return r[0]>c8;});o.b=o.b.filter(function(r){return r[0]>cut;}).slice(-1500);return o;}
+function glSave(o){try{var x=JSON.stringify(o);localStorage.setItem('crac_log',x);GL.s=x;GL.o=o;}catch(e){}}
+function glog(k,v){var o=glRead();o[k].push(v);glSave(o);}
+function sameAmt(a,b){var lo=Math.min(a,b),hi=Math.max(a,b);return lo==hi||(lo>=1000&&hi-lo<(hi<1e4?10:hi<1e5?100:1000));}
+/* 兩邊的紀錄合在一起，20 秒內一樣多的是同一次收成（留電腦版的，數字比較準） */
+function glRows(){var o=glRead(),a=o.r.map(function(r){return [r[0],r[1],r[2],1];}).concat(o.h.map(function(r){return [r[0],r[1],r[2],0];})).sort(function(x,y){return x[0]-y[0];}),out=[];
+a.forEach(function(r){for(var i=out.length-1;i>=0&&r[0]-out[i][0]<=20000;i--){var e=out[i];if(e[3]!=r[3]&&((sameAmt(e[1],r[1])&&sameAmt(e[2],r[2]))||(!r[3]&&!(r[1]+r[2]))||(!e[3]&&!(e[1]+e[2])))){if(r[3])out[i]=r;return;}}out.push(r);});return out;}
+/* 和電腦版同步：logReq＝要送過去的（還沒送過的），logGot＝收到回覆 */
+function logReq(){var o=glRead();return {id:o.id||'',ver:o.ver||'',rows:o.h.filter(function(r){return r[0]>(o.u||0)&&r[1]+r[2]>0;}).slice(0,3000).map(function(r){return [r[0]/1000,r[1],r[2]];})};}
+function logGot(res,req){if(!res||!res.id)return false;var o=glRead();if(res.id!=o.id){o.id=res.id;o.ver='';o.u=0;glSave(o);return true;}
+if(res.cleared){var cl=res.cleared*1000;o.h=o.h.filter(function(r){return r[0]>cl;});o.r=o.r.filter(function(r){return r[0]>cl;});}
+if(req.rows.length)o.u=Math.max(o.u||0,Math.round(req.rows[req.rows.length-1][0]*1000));if(res.all)o.h=[];
+if(res.rows)o.r=res.rows.map(function(r){return [Math.round(r[0]*1000),r[1],r[2]];});o.ver=res.ver;o.at=Date.now();o.app=res.app||'電腦版';glSave(o);logShow();return req.rows.length>=3000;}
+function logShow(){var b=q('data-lb');if(b.style.display=='none')return;var o=glRead(),a=glRows().filter(function(r){return r[1]+r[2]>0;}),d=new Date();d.setHours(0,0,0,0);var t0=d.getTime();d.setDate(d.getDate()-6);var t7=d.getTime(),L=[],F=goalFmt;
+function sum(x){var g=0,m=0;x.forEach(function(r){g+=r[1];m+=r[2];});return [g,m];}
+var td=a.filter(function(r){return r[0]>=t0;}),wk=a.filter(function(r){return r[0]>=t7;}),s1=sum(td),s7=sum(wk),sp=td.length?(td[td.length-1][0]-td[0][0])/36e5:0;
+if(sp>=1/6){var sh=sum(td.slice(1));L.push('今天平均每小時：🪙 '+F(sh[0]/sp)+'　📦 '+F(sh[1]/sp));}
+L.push('今天：🪙 '+F(s1[0])+'　📦 '+F(s1[1])+'（'+td.length+' 次）');L.push('最近 7 天：🪙 '+F(s7[0])+'　📦 '+F(s7[1])+'（'+wk.length+' 次）');
+a.slice(-5).reverse().forEach(function(r){L.push('・'+goalAt(r[0]/1000,0)+'　+'+F(r[1])+'／+'+F(r[2]));});if(!a.length)L.push('還沒有紀錄，收成一次就會出現');
+L.push(o.at&&Date.now()-o.at<15e4?'🔄 已和'+(o.app||'電腦版')+'同步（'+new Date(o.at).toTimeString().slice(0,5)+'）':G.ext?'⚪ 電腦版沒開，打開後會自動補上':window.CRAndroid?'':'要和電腦版同步，請用擴充功能');
+b.innerHTML='';L.forEach(function(x){if(!x)return;var e=document.createElement('div');e.textContent=x;b.appendChild(e);});}
+function appLog(){try{if(window.CRAndroid&&CRAndroid.harvestLog){var rq=logReq(),x=JSON.parse(CRAndroid.harvestLog(rq.id=='app'?rq.ver:''));if(logGot(x,rq))logGot(x,rq);}}catch(e){}}
 function buyPerHour(){if(!B.on)return 0;var o=glRead(),s=0;o.b.forEach(function(r){s+=r[1];});return s/Math.min(24,Math.max(3,(Date.now()-o.s)/36e5));}
 /*goal*/
 function goalNum(t){var m=/^(\+?)\s*(\d[\d,]*(?:\.\d+)?|\.\d+)\s*([kKmMbB萬億]?)$/.exec(String(t).trim());if(!m)return null;var u={'':1,k:1e3,m:1e6,b:1e9,'萬':1e4,'億':1e8}[m[3].toLowerCase()];return {v:parseFloat(m[2].replace(/,/g,''))*u,add:!!m[1]};}
@@ -271,10 +295,12 @@ return L.concat(goalUpLines(nm,onm,rate,r,left,now,opts.length>0));}
 /*goal-end*/
 function goalShow(){var g=c.goal,out=q('data-go2'),bar=q('data-gp');bar.style.display=g?'':'none';if(!g){out.textContent=G.msg;return;}
 var nm=g.k=='mat'?'建材':'金幣',r=resInfo(nm),h=resNow(nm);if(!r||h===null){out.textContent='讀不到'+nm+'，進到遊戲畫面就會開始算';return;}
-var now=Date.now()/1000,ev=t&&!(c.smart&&c.mode=='auto')?c.iv:null,sp=(g.k=='gold'?buyPerHour():0)+(g.x||0),up=goalUp(glRead().h.map(function(t){return t/1000;}),r.rate,r.cap,ev,now);
+var now=Date.now()/1000,ev=t&&!(c.smart&&c.mode=='auto')?c.iv:null,sp=(g.k=='gold'?buyPerHour():0)+(g.x||0),up=goalUp(glRows().map(function(r){return r[0]/1000;}),r.rate,r.cap,ev,now);
 bar.firstChild.style.width=Math.min(100,h/g.t*100)+'%';out.innerHTML='';goalLines(nm,h,g.t,r.rate,r.cap,up,ev,sp,g.dl?(g.dl/1000-now)/3600:null,now,g.k=='mat'?'金幣':'建材',resNow(g.k=='mat'?'金幣':'建材'),upOpts(g.k)).forEach(function(x){var d=document.createElement('div');d.textContent=x;out.appendChild(d);});
 if(h>=g.t&&!g.done){g.done=true;save();notify('🎉 目標達成',nm+'已經存到 '+goalFmt(g.t)+' 了！');}}
-var G={msg:'設定想存到多少，會算出多久達成'};
+var G={msg:'設定想存到多少，會算出多久達成',ext:false};
+q('data-lt').onclick=function(){var b=q('data-lb'),o=b.style.display=='none';b.style.display=o?'':'none';q('data-la').innerHTML=o?'&#9652;':'&#9662;';logShow();};
+setTimeout(appLog,3000);setInterval(function(){appLog();logShow();},30000);
 function upList(){var l=q('data-ul');if(q('data-ub').style.display=='none'||l.contains(document.activeElement))return;var top=l.scrollTop,k=q('data-gk').value,a=upOpts(k,true);l.innerHTML='';
 a.forEach(function(o){var d=document.createElement('label');d.style.cssText='display:flex;align-items:center;gap:5px;line-height:1.4;margin:3px 0';var t=document.createElement('span');t.style.flex='1';t.textContent=o.n;var s=document.createElement('div');s.style.opacity='.65';s.textContent=(o.c?goalFmt(o.c):'免費')+' → +'+goalFmt(o.d)+'／時'+(o.c?'，'+goalDur(o.c/o.d)+'回本':'');t.appendChild(s);
 var i=document.createElement('input');i.type='number';i.min=0;i.value=o.q;i.style.cssText='width:48px;font-size:13px';i.onchange=function(){var v=Math.min(2000,Math.max(0,Math.floor(+i.value||0)));i.value=v;c.up[o.n][6]=v;save();goalShow();};d.appendChild(t);d.appendChild(i);l.appendChild(d);});l.scrollTop=top;}
@@ -297,7 +323,7 @@ function mini(){var on=!!t||B.on||c.cl;q('data-ms').textContent=c.min?(on?'🟢'
 setInterval(mini,1000);
 if(c.closed){c.closed=false;c.min=true;}  /* 關掉後重新載入：只顯示收起的小條，不擋畫面 */
 setMin(!!c.min);mini();
-window.__crac={spend:buyPerHour,ups:function(){return c.up;},show:function(){c.closed=false;p.style.display='';setMin(false);place();showMk();},stop:function(){stop();bstop();},tick:wake,
+window.__crac={spend:buyPerHour,ups:function(){return c.up;},logReq:function(){G.ext=true;return logReq();},logGot:logGot,show:function(){c.closed=false;p.style.display='';setMin(false);place();showMk();},stop:function(){stop();bstop();},tick:wake,
 ensureHarvest:function(){if(t)return;c.mode='auto';for(var j=0;j<rs.length;j++)rs[j].checked=rs[j].value=='auto';start();},
 stopHarvest:function(){if(t)stop();}};
 })();

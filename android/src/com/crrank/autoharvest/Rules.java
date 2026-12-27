@@ -308,6 +308,21 @@ public final class Rules {
             return rows.size() + "/" + cloudVer;
         }
 
+        /** 面板要的 JSON：{"id","ver","all","app","rows":[[秒, 金幣, 建材]…]} */
+        public synchronized String forPanel(String ver, long nowMs) {
+            StringBuilder b = new StringBuilder();
+            long since = nowMs / 1000 - 8L * 86400, last = 0, sum = 0;
+            int n = 0;
+            for (Row r : allRows()) {
+                if (r.v[0] <= since) continue;
+                b.append(n++ > 0 ? ",[" : "[").append(r.v[0]).append(',').append(r.v[1]).append(',').append(r.v[2]).append(']');
+                last = r.v[0];
+                sum += r.v[1] + r.v[2];
+            }
+            String v = n + ":" + last + ":" + sum;
+            return "{\"id\":\"app\",\"ver\":\"" + v + "\",\"all\":1,\"app\":\"App \"" + (v.equals(ver) ? "" : ",\"rows\":[" + b + "]") + "}";
+        }
+
         /** 這台＋其他裝置，照時間排；同一次收成兩台都記到只算一次 */
         public synchronized List<Row> allRows() {
             if (allVer.equals(ver())) return all;

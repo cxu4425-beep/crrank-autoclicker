@@ -36,6 +36,12 @@ public final class NotifyBridge {
         if (v != null) e.h.post(() -> e.record(v[0], v[1]));
     }
 
+    /** 給面板「📊 收成紀錄」用：最近 8 天的紀錄（含登入帳號的其他裝置）；和上次一樣就不附內容 */
+    @JavascriptInterface
+    public String harvestLog(String ver) {
+        return Engine.get(ctx).log.forPanel(ver, System.currentTimeMillis());
+    }
+
     public static void show(Context ctx, String title, String text) {
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;

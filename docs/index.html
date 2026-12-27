@@ -139,7 +139,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
 <main class="wrap">
   <div class="hero">
     <div>
-      <span class="pill">目前版本 <b id="cur-ver">v2.9</b> · 免費、開源</span>
+      <span class="pill">目前版本 <b id="cur-ver">v2.9.1</b> · 免費、開源</span>
       <h1>知識領土的<span class="hl">自動收成</span>小幫手</h1>
       <p class="lead">定時幫你點「收成」、補貨時自動買商店的東西。電腦、Android、iPhone 都能用，設定一次就能一直掛著。</p>
       <div class="dl">
@@ -182,7 +182,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
       <div class="card"><div class="ic">⏰</div><h3>補貨時自動買</h3><p>商店每 5 分鐘補貨，可設定補貨後幾秒去買，或每 N 分鐘檢查一次。</p></div>
       <div class="card"><div class="ic">💰</div><h3>購買預算</h3><p>設定至少留多少金幣、每輪最多花多少，超過就不買；讀不到金幣時也不買。</p></div>
       <div class="card"><div class="ic">📊</div><h3>收成紀錄</h3><p>今天平均每小時賺多少、今天和最近 7 天的總量，加上每小時和每天的長條圖；遙控頁面上也看得到。</p></div>
-      <div class="card"><div class="ic">🏁</div><h3>目標和期限</h3><p>設定想存到多少，算出多久會達成；再設期限，就建議產量要升到多少才來得及。停產、沒準時收、買東西的花費都會扣掉。</p></div>
+      <div class="card"><div class="ic">🏁</div><h3>目標和期限</h3><p>設定想存到多少，算出多久會達成。想更快的話，會建議產量升到多少、升級什麼、花多少錢、多久回本，期限可以用日曆選。</p></div>
       <div class="card"><div class="ic">🚨</div><h3>出問題就通知</h3><p>連續幾輪沒收到、遊戲被擋住或關掉時，用電腦通知、Discord 或手機 ntfy App 告訴你。</p></div>
       <div class="card"><div class="ic">🛠</div><h3>沒收到會自己處理</h3><p>點完確認金幣有沒有增加，沒收到就再點；還是不行就關掉擋住的視窗，或重新整理遊戲（電腦版）。</p></div>
       <div class="card"><div class="ic">👤</div><h3>設定組</h3><p>不同帳號或遊戲區各存一組設定，點一下就切換，原本在執行會接著跑（電腦版）。</p></div>
@@ -279,8 +279,11 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
       <p>電腦版預設就開著：在 Chrome／Edge（或安裝成 App 的視窗）打開知識領土就好，不用登入、不用裝東西。程式會透過 Windows 的輔助功能介面讀畫面上的「+產量/時」和「收成 +x/y」，每次收完自動算下一次。Android 要把無障礙服務關掉再打開一次，讓它可以讀取畫面文字。讀不到遊戲時會改用你設定的固定間隔。</p></details>
     <details class="faq"><summary>聰明間隔是怎麼算的？</summary>
       <p>遊戲上方的金幣、建材會寫「每小時產出」，沒收成的產出最多累積金幣 2000、建材 1500，滿了就停產。聰明間隔會算哪一種先到 90%，在那之前收一次（例如每小時 2577 金幣 → 約 41 分鐘）。</p></details>
-    <details class="faq"><summary>目標的「損耗」是怎麼算的？（v2.9）</summary>
-      <p>扣三種：① <b>滿倉停產</b>：沒收成的最多累積金幣 2000、建材 1500，收得太慢，多出來的產量就沒了。② <b>沒準時收</b>：看最近 24 小時的收成紀錄，倉庫滿了還沒人收的時間。③ <b>花費</b>：擴充功能的面板會自動算自動購買平均每小時花多少，其他花費可以自己填。紀錄還不夠時先當作都準時收。交易所買賣、答題獎勵沒有算進去，所以是估計值。</p></details>
+    <details class="faq"><summary>升級建議是怎麼算的？多久回本？（v2.9.1）</summary>
+      <p>到「升級清單」填每一種你可以做幾個，程式從回本最快的開始一個一個加，只用你現在手上的錢，找出最早達成目標的組合；有期限又來不及時，找剛好趕得上、花最少的組合。會寫兩個時間：<b>存款回到升級前</b>＝把花掉的錢存回來；<b>回本</b>＝多出來的產量已經抵掉花費，從這時候開始進度超過不升級。</p>
+      <p>裝了擴充功能的話，打開商店、點一下自己的建築，就會自動讀價格、每小時多多少和背包裡的地形卡；沒裝可以自己加。土地等級不夠要先強化、有沒有空地可以放，程式不知道，請自己填對數量。</p></details>
+    <details class="faq"><summary>目標的實際產量是怎麼算的？（v2.9）</summary>
+      <p>會扣三種：① <b>滿倉停產</b>：沒收成的最多累積金幣 2000、建材 1500，收得太慢，多出來的產量就沒了。② <b>沒準時收</b>：看最近 24 小時的收成紀錄，倉庫滿了還沒人收的時間。③ <b>花費</b>：擴充功能的面板會自動算自動購買平均每小時花多少，其他花費可以自己填。紀錄還不夠時先當作都準時收。交易所買賣、答題獎勵沒有算進去，所以是估計值。</p></details>
     <details class="faq"><summary>第一次用自動購買要怎麼確認設定對不對？</summary>
       <p>先勾一樣便宜的商品（例如能量藥水），按「立即買一次（測試）」看看有沒有點對位置、買到東西，再按開始。</p></details>
     <details class="faq"><summary>Windows 說這個檔案不常見、跳出警告？</summary>
@@ -308,7 +311,20 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
     <div class="log">
 
       <div class="ver latest">
-        <h3>v2.9 <span class="date">2026-12-27</span> <span class="badge">最新</span></h3>
+        <h3>v2.9.1 <span class="date">2026-12-27</span> <span class="badge">最新</span></h3>
+        <p class="sum">目標會建議升級什麼、花多少、多久回本；期限可以用日曆選。</p>
+        <ul>
+          <li>🚀 想更快達成：建議產量升到多少、升級哪些東西各幾個、總共要花多少金幣和建材</li>
+          <li>💰 寫出存款多久回到升級前、多久回本（之後進度就超過不升級），還有會提早多久達成</li>
+          <li>📅 期限可以用日曆選，或直接打日期：電腦版可以打 2026/12/31 18:00、12/31、明天、3天</li>
+          <li>🛠 新增「升級清單」：填可以做幾個；網頁面板看到商店、背包地形卡、點開的建築會自動更新價格，裝了擴充功能也會傳給電腦版</li>
+          <li>🔧 修正網頁面板讀商店庫存時把後面的價格也黏進去</li>
+        </ul>
+        <div class="rels"><a href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/tag/v2.9.1">查看 v2.9.1 →</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/download/v2.9.1/source-code.txt">📄 原始碼 txt</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/archive/refs/tags/v2.9.1.zip">📦 原始碼 zip</a></div>
+      </div>
+
+      <div class="ver">
+        <h3>v2.9 <span class="date">2026-12-27</span></h3>
         <p class="sum">設定想存到多少，算出多久達成；設了期限會建議產量要多少。</p>
         <ul>
           <li>🏁 電腦版「📊 紀錄」分頁和網頁面板都有「目標」：選金幣或建材，填想存到多少（可以打 1M、50萬，+100k＝現在再多 100k）</li>

@@ -8,7 +8,7 @@ var t=null,tick=null,n=0,next=0,last='';
 var p=document.createElement('div');
 p.style.cssText='position:fixed;z-index:2147483647;background:#1e2230;color:#fff;font:14px sans-serif;padding:10px;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.45);width:220px;max-height:85vh;overflow:auto;touch-action:none;line-height:1.7';
 p.innerHTML='<div data-h style="font-weight:bold;cursor:move;user-select:none;display:flex;align-items:center;gap:4px;min-height:34px">'+
-'<span style="flex:1;white-space:nowrap">&#9776; 自動收成 <span data-ms style="font-size:12px"></span> <span data-vl style="font-weight:normal;font-size:11px;opacity:.6">v2.9.2</span></span>'+
+'<span style="flex:1;white-space:nowrap">&#9776; 自動收成 <span data-ms style="font-size:12px"></span> <span data-vl style="font-weight:normal;font-size:11px;opacity:.6">v2.9.3</span></span>'+
 '<span data-hb data-mn title="收起（繼續執行）" style="cursor:pointer;font-size:18px;line-height:1;padding:10px 14px;border-radius:8px;background:#2d3346">&#8211;</span>'+
 '<span data-hb data-x title="關閉（停止全部）" style="cursor:pointer;font-size:18px;line-height:1;padding:10px 14px;border-radius:8px;background:#3a2d36">&#10005;</span></div>'+
 '<div data-body>'+
@@ -248,7 +248,7 @@ var td=a.filter(function(r){return r[0]>=t0;}),wk=a.filter(function(r){return r[
 if(sp>=1/6){var sh=sum(td.slice(1));L.push('今天平均每小時：🪙 '+F(sh[0]/sp)+'　📦 '+F(sh[1]/sp));}
 L.push('今天：🪙 '+F(s1[0])+'　📦 '+F(s1[1])+'（'+td.length+' 次）');L.push('最近 7 天：🪙 '+F(s7[0])+'　📦 '+F(s7[1])+'（'+wk.length+' 次）');
 a.slice(-5).reverse().forEach(function(r){L.push('・'+goalAt(r[0]/1000,0)+'　+'+F(r[1])+'／+'+F(r[2]));});if(!a.length)L.push('還沒有紀錄，收成一次就會出現');
-L.push(o.at&&Date.now()-o.at<15e4?'🔄 已和'+(o.app||'電腦版')+'同步（'+new Date(o.at).toTimeString().slice(0,5)+'）':G.ext?'⚪ 電腦版沒開，打開後會自動補上':window.CRAndroid?'':'要和電腦版同步，請用擴充功能');
+L.push(G.err=='old'?'⚠️ 擴充功能還在跑舊版，沒辦法同步：到 chrome://extensions 按這個擴充功能的「重新載入」(↻)':G.err=='perm'?'⚠️ 擴充功能沒有權限，沒辦法同步：按一下瀏覽器右上角的「CR Rank 自動收成」圖示（找不到就先按拼圖圖示），再按「允許」':G.err=='orphan'?'⚠️ 擴充功能換新版了：重新整理遊戲就會同步':o.at&&Date.now()-o.at<15e4?'🔄 已和'+(o.app||'電腦版')+'同步（'+new Date(o.at).toTimeString().slice(0,5)+'）':G.ext?'⚪ 電腦版沒開，打開後會自動補上':window.CRAndroid?'':'要和電腦版同步，請用擴充功能');
 b.innerHTML='';L.forEach(function(x){if(!x)return;var e=document.createElement('div');e.textContent=x;b.appendChild(e);});}
 function appLog(){try{if(window.CRAndroid&&CRAndroid.harvestLog){var rq=logReq(),x=JSON.parse(CRAndroid.harvestLog(rq.id=='app'?rq.ver:''));if(logGot(x,rq))logGot(x,rq);}}catch(e){}}
 function buyPerHour(){if(!B.on)return 0;var o=glRead(),s=0;o.b.forEach(function(r){s+=r[1];});return s/Math.min(24,Math.max(3,(Date.now()-o.s)/36e5));}
@@ -323,7 +323,7 @@ function mini(){var on=!!t||B.on||c.cl;q('data-ms').textContent=c.min?(on?'🟢'
 setInterval(mini,1000);
 if(c.closed){c.closed=false;c.min=true;}  /* 關掉後重新載入：只顯示收起的小條，不擋畫面 */
 setMin(!!c.min);mini();
-window.__crac={spend:buyPerHour,ups:function(){return c.up;},logReq:function(){G.ext=true;return logReq();},logGot:logGot,show:function(){c.closed=false;p.style.display='';setMin(false);place();showMk();},stop:function(){stop();bstop();},tick:wake,
+window.__crac={busy:function(){return B.busy||X.busy;},syncErr:function(e){if(G.err!==e){G.err=e;logShow();}},spend:buyPerHour,ups:function(){return c.up;},logReq:function(){G.ext=true;return logReq();},logGot:logGot,show:function(){c.closed=false;p.style.display='';setMin(false);place();showMk();},stop:function(){stop();bstop();},tick:wake,
 ensureHarvest:function(){if(t)return;c.mode='auto';for(var j=0;j<rs.length;j++)rs[j].checked=rs[j].value=='auto';start();},
 stopHarvest:function(){if(t)stop();}};
 })();

@@ -139,7 +139,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
 <main class="wrap">
   <div class="hero">
     <div>
-      <span class="pill">目前版本 <b id="cur-ver">v2.9.2</b> · 免費、開源</span>
+      <span class="pill">目前版本 <b id="cur-ver">v2.9.3</b> · 免費、開源</span>
       <h1>知識領土的<span class="hl">自動收成</span>小幫手</h1>
       <p class="lead">定時幫你點「收成」、補貨時自動買商店的東西。電腦、Android、iPhone 都能用，設定一次就能一直掛著。</p>
       <div class="dl">
@@ -280,6 +280,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
     <details class="faq"><summary>聰明間隔是怎麼算的？</summary>
       <p>遊戲上方的金幣、建材會寫「每小時產出」，沒收成的產出最多累積金幣 2000、建材 1500，滿了就停產。聰明間隔會算哪一種先到 90%，在那之前收一次（例如每小時 2577 金幣 → 約 41 分鐘）。</p></details>
     <details class="faq"><summary>擴充功能和電腦版的收成紀錄怎麼同步？（v2.9.2）</summary>
+      <p>沒有同步的話，先到 chrome://extensions 按這個擴充功能的「重新載入」(↻)：Chrome 會一直跑記住的舊版，重開瀏覽器也一樣。v2.9.3 以後會自己更新。還是沒有的話，在同一頁按「詳細資料」，把網站存取權裡的兩個網站都打開（127.0.0.1 就是你這台電腦）。</p>
       <p>同一台電腦上打開電腦版、開著遊戲分頁就會自動同步，不用設定：剛收成幾秒內送過去，平常每分鐘對一次。電腦版沒開時面板會先記著（最多 8 天），打開後自動補上。同一次收成兩邊都記到只算一次。在電腦版按「清除紀錄」，面板上的也會一起清掉。資料只在這台電腦裡傳，不經過網路。</p></details>
     <details class="faq"><summary>升級建議是怎麼算的？多久回本？（v2.9.1）</summary>
       <p>到「升級清單」填每一種你可以做幾個，程式從回本最快的開始一個一個加，只用你現在手上的錢，找出最早達成目標的組合；有期限又來不及時，找剛好趕得上、花最少的組合。會寫兩個時間：<b>存款回到升級前</b>＝把花掉的錢存回來；<b>回本</b>＝多出來的產量已經抵掉花費，從這時候開始進度超過不升級。</p>
@@ -313,7 +314,20 @@ footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);f
     <div class="log">
 
       <div class="ver latest">
-        <h3>v2.9.2 <span class="date">2026-12-27</span> <span class="badge">最新</span></h3>
+        <h3>v2.9.3 <span class="date">2027-01-01</span> <span class="badge">最新</span></h3>
+        <p class="sum">修正擴充功能更新後還在跑舊版、收成紀錄沒有同步；以後會自己更新。</p>
+        <ul>
+          <li>🧩 擴充功能會自己換成新版：打開新的電腦版後，等你沒在用遊戲時自動更新並重新整理遊戲（從 v2.9.2 以前更新，要先按一次「重新載入」）</li>
+          <li>🔑 擴充功能的網站權限沒打開時，工具列圖示會顯示「!」，按一下再按「允許」就好</li>
+          <li>⚠️ 還在跑舊版或沒有權限、沒辦法同步時，面板和電腦版的「紀錄」分頁會直接說明該怎麼做</li>
+          <li>🔧 某一天的收成紀錄在電腦上已經全部不見時，雲端和其他裝置會跟著清掉（以前會一直留著）</li>
+          <li>🛡 整個紀錄檔不見或換新時，不會動到雲端的紀錄</li>
+        </ul>
+        <div class="rels"><a href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/tag/v2.9.3">查看 v2.9.3 →</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/releases/download/v2.9.3/source-code.txt">📄 原始碼 txt</a><a class="src" href="https://github.com/cxu4425-beep/crrank-autoclicker/archive/refs/tags/v2.9.3.zip">📦 原始碼 zip</a></div>
+      </div>
+
+      <div class="ver">
+        <h3>v2.9.2 <span class="date">2026-12-27</span></h3>
         <p class="sum">擴充功能面板和電腦版的收成紀錄互相同步。</p>
         <ul>
           <li>🔄 面板收的會記到電腦版，電腦版收的面板也看得到；同一次收成只算一次</li>

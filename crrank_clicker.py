@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from tkinter import filedialog, messagebox, ttk
 
 APP_NAME = "CR Rank 自動收成器"
-APP_VERSION = "2.9.2"
+APP_VERSION = "2.9.3"
 REPO = "cxu4425-beep/crrank-autoclicker"
 GAME_URL = "https://crrank.xpgs25.com/game"
 
@@ -439,7 +439,7 @@ var td=a.filter(function(r){return r[0]>=t0;}),wk=a.filter(function(r){return r[
 if(sp>=1/6){var sh=sum(td.slice(1));L.push('今天平均每小時：🪙 '+F(sh[0]/sp)+'　📦 '+F(sh[1]/sp));}
 L.push('今天：🪙 '+F(s1[0])+'　📦 '+F(s1[1])+'（'+td.length+' 次）');L.push('最近 7 天：🪙 '+F(s7[0])+'　📦 '+F(s7[1])+'（'+wk.length+' 次）');
 a.slice(-5).reverse().forEach(function(r){L.push('・'+goalAt(r[0]/1000,0)+'　+'+F(r[1])+'／+'+F(r[2]));});if(!a.length)L.push('還沒有紀錄，收成一次就會出現');
-L.push(o.at&&Date.now()-o.at<15e4?'🔄 已和'+(o.app||'電腦版')+'同步（'+new Date(o.at).toTimeString().slice(0,5)+'）':G.ext?'⚪ 電腦版沒開，打開後會自動補上':window.CRAndroid?'':'要和電腦版同步，請用擴充功能');
+L.push(G.err=='old'?'⚠️ 擴充功能還在跑舊版，沒辦法同步：到 chrome://extensions 按這個擴充功能的「重新載入」(↻)':G.err=='perm'?'⚠️ 擴充功能沒有權限，沒辦法同步：按一下瀏覽器右上角的「CR Rank 自動收成」圖示（找不到就先按拼圖圖示），再按「允許」':G.err=='orphan'?'⚠️ 擴充功能換新版了：重新整理遊戲就會同步':o.at&&Date.now()-o.at<15e4?'🔄 已和'+(o.app||'電腦版')+'同步（'+new Date(o.at).toTimeString().slice(0,5)+'）':G.ext?'⚪ 電腦版沒開，打開後會自動補上':window.CRAndroid?'':'要和電腦版同步，請用擴充功能');
 b.innerHTML='';L.forEach(function(x){if(!x)return;var e=document.createElement('div');e.textContent=x;b.appendChild(e);});}
 function appLog(){try{if(window.CRAndroid&&CRAndroid.harvestLog){var rq=logReq(),x=JSON.parse(CRAndroid.harvestLog(rq.id=='app'?rq.ver:''));if(logGot(x,rq))logGot(x,rq);}}catch(e){}}
 function buyPerHour(){if(!B.on)return 0;var o=glRead(),s=0;o.b.forEach(function(r){s+=r[1];});return s/Math.min(24,Math.max(3,(Date.now()-o.s)/36e5));}
@@ -514,7 +514,7 @@ function mini(){var on=!!t||B.on||c.cl;q('data-ms').textContent=c.min?(on?'🟢'
 setInterval(mini,1000);
 if(c.closed){c.closed=false;c.min=true;}  /* 關掉後重新載入：只顯示收起的小條，不擋畫面 */
 setMin(!!c.min);mini();
-window.__crac={spend:buyPerHour,ups:function(){return c.up;},logReq:function(){G.ext=true;return logReq();},logGot:logGot,show:function(){c.closed=false;p.style.display='';setMin(false);place();showMk();},stop:function(){stop();bstop();},tick:wake,
+window.__crac={busy:function(){return B.busy||X.busy;},syncErr:function(e){if(G.err!==e){G.err=e;logShow();}},spend:buyPerHour,ups:function(){return c.up;},logReq:function(){G.ext=true;return logReq();},logGot:logGot,show:function(){c.closed=false;p.style.display='';setMin(false);place();showMk();},stop:function(){stop();bstop();},tick:wake,
 ensureHarvest:function(){if(t)return;c.mode='auto';for(var j=0;j<rs.length;j++)rs[j].checked=rs[j].value=='auto';start();},
 stopHarvest:function(){if(t)stop();}};
 })();
@@ -1696,9 +1696,31 @@ const GAME = 'https://crrank.xpgs25.com/*';
 function ensureAlarm() {
   chrome.alarms.get('crac-tick', a => { if (!a) chrome.alarms.create('crac-tick', { periodInMinutes: 0.5 }); });
 }
-chrome.runtime.onInstalled.addListener(ensureAlarm);
+chrome.runtime.onInstalled.addListener(d => {
+  ensureAlarm();
+  // 擴充功能換新版 → 已經開著的遊戲分頁還是舊面板，重新整理才會換（正在做的事會自動接續）
+  if (d.reason === 'update') chrome.tabs.query({ url: GAME }).then(ts => ts.forEach(t => { if (!t.discarded) chrome.tabs.reload(t.id).catch(() => {}); }));
+});
 chrome.runtime.onStartup.addListener(ensureAlarm);
 ensureAlarm();
+// Chrome 可以把網站權限改成「按一下才允許」，那時連不到電腦版，也叫不醒面板 → 按一下工具列的圖示就會問要不要允許
+const NEED = { origins: [GAME, 'http://127.0.0.1/*'] };
+const allowed = () => chrome.permissions.contains(NEED).catch(() => true);
+async function badge() {
+  const ok = await allowed();
+  chrome.action.setBadgeBackgroundColor({ color: '#ff6b6b' });
+  chrome.action.setBadgeText({ text: ok ? '' : '!' });
+  chrome.action.setTitle({ title: ok ? 'CR Rank 自動收成' : 'CR Rank 自動收成：按一下，再按「允許」才能和電腦版同步' });
+}
+badge();
+chrome.permissions.onAdded.addListener(async () => {
+  badge();
+  for (const t of await chrome.tabs.query({ url: GAME })) chrome.tabs.sendMessage(t.id, { type: 'crac-sync' }).catch(() => chrome.tabs.reload(t.id).catch(() => {}));
+});
+chrome.permissions.onRemoved.addListener(badge);
+chrome.action.onClicked.addListener(t => {
+  chrome.permissions.request(NEED).then(ok => { badge(); if (ok && t && t.id) chrome.tabs.sendMessage(t.id, { type: 'crac-show' }).catch(() => {}); }).catch(() => {});
+});
 // 面板讀到的每小時產量 → 交給電腦版程式（只送到這台電腦的 127.0.0.1，給「自動判斷每小時產量」用）
 let cracPort = 0, cracBusy = false, cracNext = 0;
 const cracQueue = [];
@@ -1735,6 +1757,7 @@ async function cracLog(p, body) {
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (!m || m.type !== 'crac-log') return;
   (async () => {
+    if (!await allowed()) return reply({ err: 'perm' });
     const body = JSON.stringify(m.req);
     let r = cracPort ? await cracLog(cracPort, body) : null;
     for (let i = 0; !r && i < 20; i++) { r = await cracLog(8765 + i, body); if (r) cracPort = 8765 + i; }
@@ -1742,9 +1765,29 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   })();
   return true;  // 等一下才回覆
 });
+// 電腦版更新後會把新檔案寫進這個資料夾，但 Chrome 會一直跑記住的舊版（重開瀏覽器也一樣）→ 發現版本不一樣就自己重新載入。
+// 遊戲分頁正在用的時候先等；同一版只試一次，免得一直重來。
+const VER = '__VER__';
+async function selfUpdate(tabs) {
+  try {
+    const v = (await (await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' })).json()).version;
+    if (!v || v === VER) return;
+    const box = await caches.open('crac'), key = 'https://crac.invalid/tried';
+    const old = await box.match(key);
+    if (old && await old.text() === v) return;
+    for (const t of tabs) {
+      if (t.discarded) continue;
+      const r = await chrome.tabs.sendMessage(t.id, { type: 'crac-idle' }).catch(() => null);
+      if (!r || !r.idle) return;
+    }
+    await box.put(key, new Response(v));
+    chrome.runtime.reload();
+  } catch (e) {}
+}
 chrome.alarms.onAlarm.addListener(async a => {
   if (a.name !== 'crac-tick') return;
   const tabs = await chrome.tabs.query({ url: GAME });
+  selfUpdate(tabs);
   for (const t of tabs) {
     if (t.discarded) { chrome.tabs.reload(t.id).catch(() => {}); continue; }   // 被卸載了就重新載入（面板會自動接續）
     if (t.autoDiscardable) chrome.tabs.update(t.id, { autoDiscardable: false }).catch(() => {});
@@ -1783,16 +1826,22 @@ EXT_RATES_JS = r"""
     try{var r=chrome.runtime.sendMessage({type:'crac-rates',state:{harvest:h,at:Date.now()}});if(r&&r.catch)r.catch(function(){});}catch(x){}
     setTimeout(report,1500);setTimeout(function(){syncLog();},2500);
   });});}).observe(document.documentElement,{childList:true,subtree:true});
-  var syncing=0;
+  var syncing=0,bad=0;
   function syncLog(n){
     if(!window.__crac||!window.__crac.logReq||(syncing&&Date.now()-syncing<120000))return;syncing=Date.now();
+    if(!chrome.runtime||!chrome.runtime.id){window.__crac.syncErr('orphan');return;}
     try{var rq=window.__crac.logReq();chrome.runtime.sendMessage({type:'crac-log',req:rq},function(res){
-      syncing=0;if(chrome.runtime.lastError||!res)return;
+      syncing=0;
+      if(chrome.runtime.lastError){if(++bad>1)window.__crac.syncErr('old');else setTimeout(function(){syncLog();},5000);return;}  /* 背景程式還是舊版，不認得同步 */
+      bad=0;window.__crac.syncErr(res&&res.err||'');if(!res||res.err)return;
       var more=window.__crac.logGot(res,rq);if(more&&(n||0)<9)syncLog((n||0)+1);  /* 第一次連到這台電腦版：從頭送一次 */
     });}catch(e){syncing=0;}
   }
   setTimeout(report,3000);setInterval(report,30000);setTimeout(function(){syncLog();},4000);setInterval(function(){syncLog();},60000);
-  chrome.runtime.onMessage.addListener(function(m){if(m&&m.type==='crac-tick')report();});
+  /* 沒有人在用遊戲（2 分鐘沒點沒按；開著視窗就等 10 分鐘，可能在答題）、面板也沒在買東西 → 可以換新版 */
+  var lastIn=Date.now();['pointerdown','keydown','wheel'].forEach(function(k){addEventListener(k,function(e){if(e.isTrusted)lastIn=Date.now();},{capture:true,passive:true});});
+  function idle(){return Date.now()-lastIn>(document.querySelector('[role=dialog]')?600000:120000)&&!window.__crac.busy();}
+  chrome.runtime.onMessage.addListener(function(m,s,reply){if(m&&m.type==='crac-tick')report();else if(m&&m.type==='crac-sync'){report();syncLog();}else if(m&&m.type==='crac-show')window.__crac.show();else if(m&&m.type==='crac-idle')reply({idle:idle()});});
 })();
 """
 
@@ -1804,10 +1853,12 @@ EXT_README = """CR Rank 自動收成 — Chrome／Edge 擴充功能
 2. 打開右上角（Edge 在左下）的「開發人員模式」
 3. 按「載入未封裝項目」，選這個資料夾
 4. 打開或重新整理知識領土，面板會自動出現
+   沒有出現、或和電腦版沒有同步：按一下右上角的「CR Rank 自動收成」圖示（找不到就先按拼圖圖示），再按「允許」
 
 之後就算遊戲分頁在背景、被其他視窗蓋住，面板也會繼續收成、購買、領取；
 擴充功能每 30 秒會喚醒面板一次，並防止 Chrome 把遊戲分頁卸載。
-更新電腦版程式後，到 chrome://extensions 按這個擴充功能的「重新載入」(↻) 就會換成新版面板。
+v2.9.3 以後：打開新的電腦版，擴充功能會在你沒在用遊戲時自己換成新版。
+要馬上換，或是從 v2.9.2 以前的版本更新，到 chrome://extensions 按這個擴充功能的「重新載入」(↻)。
 """
 
 
@@ -1827,11 +1878,13 @@ def write_extension(path=None):
         "permissions": ["alarms"],
         "host_permissions": ["https://crrank.xpgs25.com/*", "http://127.0.0.1/*"],
         "background": {"service_worker": "background.js"},
+        "action": {"default_title": "CR Rank 自動收成"},
         "content_scripts": [{"matches": ["https://crrank.xpgs25.com/*"], "js": ["panel.js"], "run_at": "document_idle"}],
     }
     panel = MOBILE_JS.strip() + "\nchrome.runtime.onMessage.addListener(function(m){if(m&&m.type==='crac-tick'&&window.__crac&&window.__crac.tick)window.__crac.tick();});\n" + EXT_RATES_JS
-    files = {"manifest.json": json.dumps(manifest, ensure_ascii=False, indent=2), "background.js": EXT_BACKGROUND_JS.strip() + "\n",
-             "panel.js": panel, "安裝說明.txt": EXT_README}
+    # manifest 最後寫：擴充功能看到版本號變了，其他檔案一定已經換好
+    files = {"background.js": EXT_BACKGROUND_JS.strip().replace("__VER__", APP_VERSION) + "\n", "panel.js": panel, "安裝說明.txt": EXT_README,
+             "manifest.json": json.dumps(manifest, ensure_ascii=False, indent=2)}
     for name, text in files.items():
         with open(os.path.join(path, name), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
@@ -3475,7 +3528,12 @@ def make_handler(app):
                     # 第一次連到這份紀錄（編號不一樣）→ 先只回編號，面板會從頭送一次
                     if str(d.get("id", "")) == app.log.id and app.log.merge([r for r in rows if r[0] <= now + 60 and r[1] + r[2] > 0]):
                         app.log_changed()
+                    app.ext_seen[2] = now
                     return self._send(200, json.dumps(app.log.for_panel(str(d.get("ver", "")))), "application/json")
+                now = time.time()
+                if now - app.ext_seen[1] > 90:
+                    app.ext_seen[0] = now
+                app.ext_seen[1] = now
                 st = {}
                 for k in ("gold", "mat"):
                     if isinstance(d.get(k), dict):
@@ -3950,7 +4008,9 @@ class Account:
             up = {int(k): int(v) for k, v in d["up"].items()}
             known = {k: [v[0], int(v[1])] for k, v in d["known"].items() if k in SYNC_KEYS}
             self.since, self.cleared, self.devices = int(d["since"]), int(d["cleared"]), list(d["devices"])
-            self.up, self.known = up, known
+            # 紀錄檔換過（不見了、重建）→ 不記得上傳過什麼，免得把雲端的紀錄當成「這台刪掉的」清掉
+            same = d["log"] == self.app.log.id if "log" in d else bool(self.app.log.rows)
+            self.up, self.known = up if same else {}, known
             self.app.log.set_cloud(cloud)
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
             self._reset_cache()  # 壞掉或沒有 → 全部重新下載
@@ -3959,7 +4019,7 @@ class Account:
         try:
             tmp = self.path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"since": self.since, "cleared": self.cleared or 0, "up": self.up, "devices": self.devices,
+                json.dump({"since": self.since, "cleared": self.cleared or 0, "up": self.up, "log": self.app.log.id, "devices": self.devices,
                            "known": {k: v for k, v in self.known.items() if k not in self.pending}, "cloud": self.app.log.cloud}, f, ensure_ascii=False)
             os.replace(tmp, self.path)
         except OSError:
@@ -4072,6 +4132,9 @@ class Account:
         with self.app.log.lock:
             for t, g, m in self.app.log.rows:
                 days.setdefault(int(t // 86400), []).append([int(t), int(round(g)), int(round(m))])
+        for d, n in self.up.items():
+            if n:
+                days.setdefault(d, [])  # 上傳過、現在一筆都不剩的那天 → 也要上傳，雲端才會跟著清掉
         oldest = int(time.time() // 86400) - HarvestLog.KEEP_DAYS
         return [(d, r) for d, r in sorted(days.items(), reverse=True) if d >= oldest and self.up.get(d) != len(r)]
 
@@ -4700,6 +4763,7 @@ class App:
         self.rate_lock = threading.Lock()
         self.last_click_at = 0.0
         self.ext_state = None
+        self.ext_seen = [0.0, 0.0, 0.0]  # 擴充功能：這次連上、最近一次送產量、最近一次同步紀錄的時間
         self.ocr = OcrRateTracker(self.s)
         self.ocr_waiting = False
         self.ocr_quick_n = 0
@@ -6376,6 +6440,9 @@ class App:
     def build_log_tab(self, f):
         self.build_goal(f)
         c = card(f, "📊 收成紀錄", "每次收成收到多少都會記下來，擴充功能面板收的也會同步過來。")
+        self.ext_lbl = lbl(c, "", "Muted.TLabel", justify="left")
+        self.ext_lbl.pack(anchor="w")
+        self.ext_tick()
         r = row(c)
         self.stat = {}
         for i, (k, t) in enumerate((("hour", "今天平均每小時"), ("today", "今天"), ("week", "最近 7 天"), ("all", "全部（180 天內）"))):
@@ -6413,6 +6480,21 @@ class App:
         RoundBtn(r, text="📄 匯出 CSV", command=self.export_log).pack(side="left")
         RoundBtn(r, text="🗑 清除紀錄", command=self.clear_log).pack(side="right")
         self.refresh_log()
+
+    def ext_sync_text(self, now=None):
+        """擴充功能的收成紀錄有沒有在同步。Chrome 會一直跑舊的背景程式，那時只會送產量、不會同步紀錄。"""
+        now, (first, rate, sync) = now or time.time(), self.ext_seen
+        if now - sync < 150:
+            return "🔄 擴充功能：已同步（" + time.strftime("%H:%M", time.localtime(sync)) + "）"
+        if now - rate < 90 and now - first > 150:
+            return "⚠️ 擴充功能還在跑舊版，紀錄沒辦法同步。\n　　請到 chrome://extensions 按「重新載入」(↻)，再重新整理遊戲"
+        return "⚪ 擴充功能：沒有連線。要開著遊戲分頁；還是沒有的話，按一下瀏覽器右上角的\n　　「CR Rank 自動收成」圖示，再按「允許」" if os.path.isdir(extension_dir()) else ""
+
+    def ext_tick(self):
+        t = self.ext_sync_text()
+        if self.ext_lbl.cget("text") != t:
+            self.ext_lbl.config(text=t)
+        self.root.after(5000, self.ext_tick)
 
     def set_chart(self, mode):
         self.chart_mode = mode
